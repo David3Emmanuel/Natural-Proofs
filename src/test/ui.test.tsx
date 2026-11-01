@@ -155,6 +155,24 @@ describe('the argument editor', () => {
     expect(claimTexts()).toContain('Every mortal is a man.');
   });
 
+  it('builds a definition as a biconditional', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const dialog = await openComposer(user, 'premise');
+
+    await user.click(within(dialog).getByRole('button', { name: 'One kind is exactly the other kind' }));
+    const selects = within(dialog).getAllByRole('combobox');
+    await user.selectOptions(selects[0], 'Man');
+    await user.selectOptions(selects[1], 'Mortal');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'A thing is a man exactly when it is mortal.' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
+    expect(claimTexts()).toContain('A thing is a man exactly when it is mortal.');
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(3);
+  });
+
   it('asks which reading is meant when a wording has two', async () => {
     const user = userEvent.setup();
     render(<App />);

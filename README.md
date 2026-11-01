@@ -84,6 +84,11 @@ frames and are fixed; add your own for a frame none of them covers, using blanks
 {A.many}` says the same thing as `Every {A.noun} {B.one}` — but it cannot change what the sentence
 means, because the shape fixes that.
 
+A **definition** says one kind is exactly another — *A thing is a monarchy exactly when it has a
+royal family* — and builds an if-and-only-if (`One kind is exactly the other kind`). Explanations
+such as *because* are not offered: they are not truth-functional, so the app would rather you state
+the implication yourself than pretend to read a cause.
+
 When a built-in wording has two readings (*Men are not mortal*, *A dog is loyal*), the app asks
 which one you meant instead of guessing. A custom wording is yours to check: the claim shows the
 formula and its reading side by side.

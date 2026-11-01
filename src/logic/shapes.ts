@@ -94,6 +94,14 @@ export const SHAPES: Record<ShapeId, ShapeSpec> = {
     roles: [role('A', 'word', 'the kind that is said to be'), role('B', 'word', 'the kind it is limited to')],
     build: (f) => All('x', Impl(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
   },
+  definition: {
+    id: 'definition',
+    label: 'One kind is exactly the other kind',
+    group: 'general',
+    // A definition: the two kinds are true of exactly the same things.
+    roles: [role('A', 'word', 'the kind being defined'), role('B', 'word', 'what defines it')],
+    build: (f) => All('x', Iff(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
+  },
   negation: {
     id: 'negation',
     label: 'It is not the case that …',

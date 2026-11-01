@@ -101,6 +101,11 @@ export function describeFormula(f: Formula, book: PhraseBook): string {
           }
         }
       }
+      if (f.kind === 'all' && body.kind === 'iff') {
+        const left = unarySymbol(body.l, variable);
+        const right = unarySymbol(body.r, variable);
+        if (left && right) return `A thing ${oneOf(left, book)} exactly when it ${oneOf(right, book)}`;
+      }
       if (f.kind === 'all' && body.kind === 'atom') {
         const symbol = unarySymbol(body, variable);
         if (symbol) return `Everything ${oneOf(symbol, book)}`;

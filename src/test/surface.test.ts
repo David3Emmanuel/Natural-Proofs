@@ -163,6 +163,15 @@ describe('seed patterns', () => {
     expect(say(pattern('c.not'), { P: wise })).toBe('It is not the case that Socrates is wise.');
   });
 
+  it('says a definition as a biconditional', () => {
+    expect(say(pattern('d.exactly'), { A: 'Man', B: 'Mortal' })).toBe(
+      'A thing is a man exactly when it is mortal.',
+    );
+    expect(say(pattern('d.iff'), { A: 'Man', B: 'Mortal' })).toBe(
+      'A thing is a man if and only if it is mortal.',
+    );
+  });
+
   it('read relations in both directions', () => {
     expect(say(pattern('r.active'), { C: 'socrates', R: 'Loves', D: 'plato' })).toBe(
       'Socrates loves Plato.',
@@ -220,5 +229,8 @@ describe('shapes match the parser', () => {  it('builds predication, existential
     expect(
       formulaKey(SHAPES.identity.build(fillsFrom({ constants: { C: 'socrates', D: 'plato' } }))),
     ).toBe(formulaKey(formula('socrates = plato')));
+    expect(
+      formulaKey(SHAPES.definition.build(fillsFrom({ words: { A: 'Man', B: 'Mortal' } }))),
+    ).toBe(formulaKey(formula('∀x(Man(x) ↔ Mortal(x))')));
   });
 });

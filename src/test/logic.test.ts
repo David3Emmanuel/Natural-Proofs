@@ -374,6 +374,16 @@ describe('shapes', () => {
     const reading = describeSentence(formula('∀x(Man(x) → Mortal(x))'), book(words()));
     expect(reading).toBe('Every man is mortal.');
   });
+
+  it('builds a definition as a biconditional over one kind', () => {
+    const built = SHAPES.definition.build(fillsFrom({ words: { A: 'Man', B: 'Mortal' } }));
+    expect(formulaKey(built)).toBe(formulaKey(formula('∀x(Man(x) ↔ Mortal(x))')));
+  });
+
+  it('reads a definition back in the vocabulary words', () => {
+    const reading = describeSentence(formula('∀x(Man(x) ↔ Mortal(x))'), book(words()));
+    expect(reading).toBe('A thing is a man exactly when it is mortal.');
+  });
 });
 
 describe('negation helper', () => {

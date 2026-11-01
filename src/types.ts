@@ -12,6 +12,7 @@ export type ShapeId =
   | 'existential'
   | 'existentialNegative'
   | 'only'
+  | 'definition'
   | 'negation'
   | 'conjunction'
   | 'disjunction'
