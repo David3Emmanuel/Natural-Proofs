@@ -1,6 +1,7 @@
 import type { Sentence, Vocabulary } from '../types';
+import { isCondition } from '../types';
 import type { Formula } from '../logic/ast';
-import { C, formulaKey } from '../logic/ast';
+import { And, Atom, C, Not, Or, V, formulaKey } from '../logic/ast';
 import { buildFormula } from '../logic/shapes';
 import { SHAPES } from '../logic/shapes';
 import { RealizeError, realizeSentence } from '../surface/realize';
@@ -82,6 +83,31 @@ export function claimLabel(list: ClaimListId, index: number): string {
   return list === 'premises' ? `${index + 1}` : `C${index + 1}`;
 }
 
+/** A condition as a formula about one thing: the free variable is x. */
+function conditionFormula(
+  condition: import('../types').Condition,
+  vocabulary: Vocabulary,
+): { formula: Formula } | { error: string } {
+  if (condition.clauses.length === 0) return { error: 'A compound needs at least one word.' };
+  const parts: Formula[] = [];
+  for (const clause of condition.clauses) {
+    const word = vocabulary.words[clause.symbol];
+    if (!word) return { error: `The word “${clause.symbol}” isn't in the vocabulary.` };
+    if (word.arity !== 1) {
+      return { error: `“${word.label}” is not a one-place word, so it can't describe something.` };
+    }
+    const atom = Atom(clause.symbol, [V('x')]);
+    parts.push(clause.negated ? Not(atom) : atom);
+  }
+  const combined = parts
+    .slice(1)
+    .reduce(
+      (left, right) => (condition.connective === 'and' ? And(left, right) : Or(left, right)),
+      parts[0],
+    );
+  return { formula: combined };
+}
+
 /** Turn a sentence tree into a formula and the sentence it realizes. */
 export function materialize(
   sentence: Sentence,
@@ -92,6 +118,7 @@ export function materialize(
 
   const constants: Record<string, import('../logic/ast').Term> = {};
   const words: Record<string, { symbol: string }> = {};
+  const conditions: Record<string, Formula> = {};
   const formulas: Record<string, Formula> = {};
 
   for (const role of spec.roles) {
@@ -107,13 +134,22 @@ export function materialize(
       }
       continue;
     }
+    if (isCondition(value)) {
+      if (role.kind !== 'word' || role.form !== 'predicate') {
+        return { error: 'That part has to be a single word.' };
+      }
+      const built = conditionFormula(value, vocabulary);
+      if ('error' in built) return built;
+      conditions[role.id] = built.formula;
+      continue;
+    }
     if (role.kind !== 'claim') return { error: `The ${role.prompt} cannot be a sentence.` };
     const inner = materialize(value, vocabulary);
     if ('error' in inner) return inner;
     formulas[role.id] = inner.formula;
   }
 
-  let formula = buildFormula(sentence.shape, { words, constants, formulas });
+  let formula = buildFormula(sentence.shape, { words, constants, conditions, formulas });
   if (sentence.negated) formula = { kind: 'not', f: formula };
 
   try {

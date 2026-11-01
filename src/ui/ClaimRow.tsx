@@ -6,7 +6,7 @@ import type { ConclusionStatus } from '../logic/entailment';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { formulaText } from '../state/vocabulary';
-import { realizeSentence } from '../surface/realize';
+import { realizeSentence, missingForms } from '../surface/realize';
 import { StatusBadge } from './StatusBadge';
 
 interface ClaimRowProps {
@@ -100,23 +100,25 @@ export function ClaimRow({
   };
 
   const wordingChoices = claim.sentence
-    ? wordingOptions.map((option) => {
-        let sentence = option.template;
-        try {
-          sentence = realizeSentence(
-            {
-              ...claim.sentence!,
-              patternId: option.id,
-              template: option.template,
-              negated: option.negated,
-            },
-            vocabulary,
-          );
-        } catch {
-          // fall back to the template when a word form is missing
-        }
-        return { option, sentence };
-      })
+    ? wordingOptions
+        .filter((option) => missingForms(option, claim.sentence!.fills, vocabulary).length === 0)
+        .map((option) => {
+          let sentence = option.template;
+          try {
+            sentence = realizeSentence(
+              {
+                ...claim.sentence!,
+                patternId: option.id,
+                template: option.template,
+                negated: option.negated,
+              },
+              vocabulary,
+            );
+          } catch {
+            // fall back to the template when a word form is missing
+          }
+          return { option, sentence };
+        })
     : [];
 
   const showReading = Boolean(reading) && normalize(reading!) !== normalize(claim.text);

@@ -61,6 +61,38 @@ export function sameFormula(a: Formula, b: Formula): boolean {
   return formulaKey(a) === formulaKey(b);
 }
 
+function substituteTerm(t: Term, variable: string, term: Term): Term {
+  if (t.kind === 'var') return t.name === variable ? term : t;
+  if (t.kind === 'fn') return Fn(t.name, t.args.map((arg) => substituteTerm(arg, variable, term)));
+  return t;
+}
+
+/**
+ * Replace the free occurrences of a variable with a term. Binders on the same
+ * variable shield their body. Conditions carry no binders, so this is only ever
+ * used to apply a predicate to a subject.
+ */
+export function substitute(f: Formula, variable: string, term: Term): Formula {
+  switch (f.kind) {
+    case 'atom':
+      return { kind: 'atom', pred: f.pred, args: f.args.map((arg) => substituteTerm(arg, variable, term)) };
+    case 'not':
+      return { kind: 'not', f: substitute(f.f, variable, term) };
+    case 'and':
+      return { kind: 'and', l: substitute(f.l, variable, term), r: substitute(f.r, variable, term) };
+    case 'or':
+      return { kind: 'or', l: substitute(f.l, variable, term), r: substitute(f.r, variable, term) };
+    case 'impl':
+      return { kind: 'impl', l: substitute(f.l, variable, term), r: substitute(f.r, variable, term) };
+    case 'iff':
+      return { kind: 'iff', l: substitute(f.l, variable, term), r: substitute(f.r, variable, term) };
+    case 'all':
+    case 'exists':
+      if (f.v === variable) return f;
+      return { kind: f.kind, v: f.v, f: substitute(f.f, variable, term) };
+  }
+}
+
 /**
  * A structural key. Variable names are significant: two formulas that differ only
  * in their bound variable names are *not* keyed equal, which is what duplicate

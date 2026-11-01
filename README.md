@@ -61,6 +61,14 @@ the same shape-and-words treatment, and a part can itself be a compound. The par
 the sentence: they never appear in the argument, and they are never premises unless you also assert
 them separately.
 
+A **predicate** can be compound too. In *Socrates is both mortal and Greek*, or *there is a man that
+is depressed and has interest*, the second part is two ways of being joined by *and* or *or*:
+choose the first word, press **say more**, and add the rest; each clause can be denied with *not*.
+This is one claim, not two, and the difference matters for existentials — *some man is both* is not
+the same as two separate *some man is* claims. A compound that is denied must be denied as a whole:
+wrap the sentence in *It is not the case that …*, because *Socrates is not mortal and Greek* is
+ambiguous.
+
 ## Wording
 
 A word carries the way it reads. Open **Words** to change it:
@@ -158,3 +166,6 @@ scripts/shot.mjs    headless screenshots for visual checks
 - The hidden-assumption search finds premises that would make a conclusion follow. It does not
   report what a statement takes for granted in the verbal-reasoning sense; a repair that closes the
   argument only by leaving a kind empty is shown apart, with that reason, rather than offered.
+- A compound predicate lives in the second part of a sentence. A restricted kind (*every man who is
+  depressed*), nested compounds, and a compound negated inside the predicate are not expressible
+  yet.

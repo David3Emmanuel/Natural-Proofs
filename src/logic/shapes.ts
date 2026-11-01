@@ -1,5 +1,5 @@
 import type { RoleId, RoleKind, RoleSpec, ShapeId, Fills } from '../types';
-import { All, And, Atom, C, Eq, Exists, Iff, Impl, Not, Or, V } from './ast';
+import { All, And, Atom, C, Eq, Exists, Iff, Impl, Not, Or, V, substitute } from './ast';
 import type { Formula, Term } from './ast';
 
 export interface ShapeSpec {
@@ -15,6 +15,8 @@ export interface ShapeSpec {
 export interface ResolvedFills {
   constants: Record<string, Term>;
   words: Record<string, WordRef>;
+  /** A predicate formula over the bound variable, when the slot holds a condition. */
+  conditions?: Record<string, Formula>;
   formulas: Record<string, Formula>;
 }
 
@@ -28,8 +30,15 @@ function unary(symbol: string, arg: Term): Formula {
   return Atom(symbol, [arg]);
 }
 
-function role(id: RoleId, kind: RoleKind, prompt: string): RoleSpec {
-  return { id, kind, prompt };
+/** A predicate role: either a condition over the subject, or a single word. */
+function applied(f: ResolvedFills, role: string, arg: Term): Formula {
+  const condition = f.conditions?.[role];
+  if (condition) return substitute(condition, 'x', arg);
+  return unary(f.words[role].symbol, arg);
+}
+
+function role(id: RoleId, kind: RoleKind, prompt: string, form?: 'kind' | 'predicate'): RoleSpec {
+  return { id, kind, prompt, form };
 }
 
 export const SHAPES: Record<ShapeId, ShapeSpec> = {
@@ -37,8 +46,8 @@ export const SHAPES: Record<ShapeId, ShapeSpec> = {
     id: 'predication',
     label: 'One thing is a certain way',
     group: 'particular',
-    roles: [role('C', 'constant', 'the thing'), role('A', 'word', 'how it is')],
-    build: (f) => unary(f.words.A.symbol, f.constants.C),
+    roles: [role('C', 'constant', 'the thing'), role('A', 'word', 'how it is', 'predicate')],
+    build: (f) => applied(f, 'A', f.constants.C),
   },
   relation: {
     id: 'relation',
@@ -62,45 +71,63 @@ export const SHAPES: Record<ShapeId, ShapeSpec> = {
     id: 'universal',
     label: 'All of one kind are the other kind',
     group: 'general',
-    roles: [role('A', 'word', 'the kind'), role('B', 'word', 'how they are')],
-    build: (f) => All('x', Impl(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
+    roles: [
+      role('A', 'word', 'the kind', 'kind'),
+      role('B', 'word', 'how they are', 'predicate'),
+    ],
+    build: (f) => All('x', Impl(unary(f.words.A.symbol, X), applied(f, 'B', X))),
   },
   universalNegative: {
     id: 'universalNegative',
     label: 'None of one kind are the other kind',
     group: 'general',
-    roles: [role('A', 'word', 'the kind'), role('B', 'word', 'how they are not')],
-    build: (f) => All('x', Impl(unary(f.words.A.symbol, X), Not(unary(f.words.B.symbol, X)))),
+    roles: [
+      role('A', 'word', 'the kind', 'kind'),
+      role('B', 'word', 'how they are not', 'predicate'),
+    ],
+    build: (f) => All('x', Impl(unary(f.words.A.symbol, X), Not(applied(f, 'B', X)))),
   },
   existential: {
     id: 'existential',
     label: 'At least one of a kind is the other kind',
     group: 'general',
-    roles: [role('A', 'word', 'the kind'), role('B', 'word', 'how it is')],
-    build: (f) => Exists('x', And(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
+    roles: [
+      role('A', 'word', 'the kind', 'kind'),
+      role('B', 'word', 'how it is', 'predicate'),
+    ],
+    build: (f) => Exists('x', And(unary(f.words.A.symbol, X), applied(f, 'B', X))),
   },
   existentialNegative: {
     id: 'existentialNegative',
     label: 'At least one of a kind is not the other kind',
     group: 'general',
-    roles: [role('A', 'word', 'the kind'), role('B', 'word', 'how it is not')],
-    build: (f) => Exists('x', And(unary(f.words.A.symbol, X), Not(unary(f.words.B.symbol, X)))),
+    roles: [
+      role('A', 'word', 'the kind', 'kind'),
+      role('B', 'word', 'how it is not', 'predicate'),
+    ],
+    build: (f) => Exists('x', And(unary(f.words.A.symbol, X), Not(applied(f, 'B', X)))),
   },
   only: {
     id: 'only',
     label: 'Only one kind is the other kind',
     group: 'general',
     // "Only B are A" means every A is a B.
-    roles: [role('A', 'word', 'the kind that is said to be'), role('B', 'word', 'the kind it is limited to')],
-    build: (f) => All('x', Impl(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
+    roles: [
+      role('A', 'word', 'the kind that is said to be', 'predicate'),
+      role('B', 'word', 'the kind it is limited to', 'kind'),
+    ],
+    build: (f) => All('x', Impl(applied(f, 'A', X), unary(f.words.B.symbol, X))),
   },
   definition: {
     id: 'definition',
     label: 'One kind is exactly the other kind',
     group: 'general',
     // A definition: the two kinds are true of exactly the same things.
-    roles: [role('A', 'word', 'the kind being defined'), role('B', 'word', 'what defines it')],
-    build: (f) => All('x', Iff(unary(f.words.A.symbol, X), unary(f.words.B.symbol, X))),
+    roles: [
+      role('A', 'word', 'the kind being defined', 'predicate'),
+      role('B', 'word', 'what defines it', 'predicate'),
+    ],
+    build: (f) => All('x', Iff(applied(f, 'A', X), applied(f, 'B', X))),
   },
   negation: {
     id: 'negation',
@@ -158,13 +185,14 @@ export function buildFormula(shape: ShapeId, fills: ResolvedFills): Formula {
 export function fillsFrom(parts: {
   words?: Record<string, string>;
   constants?: Record<string, string>;
+  conditions?: Record<string, Formula>;
   formulas?: Record<string, Formula>;
 }): ResolvedFills {
   const constants: Record<string, Term> = {};
   for (const [roleId, name] of Object.entries(parts.constants ?? {})) constants[roleId] = C(name);
   const words: Record<string, WordRef> = {};
   for (const [roleId, symbol] of Object.entries(parts.words ?? {})) words[roleId] = { symbol };
-  return { constants, words, formulas: parts.formulas ?? {} };
+  return { constants, words, conditions: parts.conditions, formulas: parts.formulas ?? {} };
 }
 
 export function fillsAreComplete(shape: ShapeId, fills: Fills): boolean {

@@ -126,7 +126,20 @@ describe('the workspace', () => {
   });
 
   it('round-trips through storage', () => {
-    const premise = newClaim({ text: 'p', formula: formula('P(a)') });
+    const premise = newClaim({
+      text: 'Socrates is both mortal and a man.',
+      formula: formula('Mortal(socrates) ∧ Man(socrates)'),
+      source: 'built',
+      sentence: {
+        shape: 'predication',
+        patternId: 'p.one',
+        template: '{C.name} {A.one}',
+        fills: {
+          C: 'socrates',
+          A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Man' }] },
+        },
+      },
+    });
     const conclusion = newClaim({ text: 'c', formula: formula('Q(a)') });
     const definition = newClaim({ text: 'd', formula: formula('∀x(P(x) ↔ Q(x))') });
     const doc = docOf([premise], [conclusion], [definition]);
@@ -140,6 +153,10 @@ describe('the workspace', () => {
     expect(loaded?.doc.premises).toHaveLength(1);
     expect(loaded?.doc.conclusions).toHaveLength(1);
     expect(loaded?.doc.definitions).toHaveLength(1);
+    expect(loaded?.doc.premises[0].sentence?.fills.A).toEqual({
+      connective: 'and',
+      clauses: [{ symbol: 'Mortal' }, { symbol: 'Man' }],
+    });
     expect(loaded?.doc.conclusions[0].text).toBe('c');
     expect(formulaKey(loaded!.doc.conclusions[0].formula!)).toBe(formulaKey(conclusion.formula!));
   });

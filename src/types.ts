@@ -26,6 +26,8 @@ export interface RoleSpec {
   kind: RoleKind;
   /** Plain-language prompt: "the thing described", "the property", … */
   prompt: string;
+  /** For a word role: is it a kind ("man") or a predicate phrase ("is mortal")? */
+  form?: 'kind' | 'predicate';
 }
 
 /**
@@ -69,7 +71,29 @@ export interface Sentence {
   fills: Record<string, SentenceFill>;
 }
 
-export type SentenceFill = string | Sentence;
+/** One way of being, optionally denied: "not mortal". */
+export interface ConditionClause {
+  symbol: string;
+  negated?: boolean;
+}
+
+/** One or more ways of being, joined by one connective: "mortal and Greek". */
+export interface Condition {
+  connective: 'and' | 'or';
+  clauses: ConditionClause[];
+}
+
+export type SentenceFill = string | Sentence | Condition;
+
+/** A condition fill is an object with a connective; a sentence has a shape. */
+export function isCondition(fill: SentenceFill): fill is Condition {
+  return (
+    typeof fill === 'object' &&
+    fill !== null &&
+    'connective' in fill &&
+    Array.isArray((fill as Condition).clauses)
+  );
+}
 
 /** A phrase "book": what the describer needs in order to read a formula aloud. */
 export interface PhraseBook {

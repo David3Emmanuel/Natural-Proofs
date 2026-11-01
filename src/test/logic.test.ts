@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Formula } from '../logic/ast';
-import { Not, collectSignature, formulaKey, isClosed } from '../logic/ast';
+import { And, Atom, Not, V, collectSignature, formulaKey, isClosed } from '../logic/ast';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { findSituation } from '../logic/search';
@@ -383,6 +383,51 @@ describe('shapes', () => {
   it('reads a definition back in the vocabulary words', () => {
     const reading = describeSentence(formula('∀x(Man(x) ↔ Mortal(x))'), book(words()));
     expect(reading).toBe('A thing is a man exactly when it is mortal.');
+  });
+
+  it('applies a condition to the subject', () => {
+    const about = (left: string, right?: string): Formula =>
+      right
+        ? And(Atom(left, [V('x')]), Atom(right, [V('x')]))
+        : Atom(left, [V('x')]);
+
+    const predication = SHAPES.predication.build(
+      fillsFrom({ constants: { C: 'socrates' }, conditions: { A: about('Mortal', 'Greek') } }),
+    );
+    expect(formulaKey(predication)).toBe(
+      formulaKey(formula('Mortal(socrates) ∧ Greek(socrates)')),
+    );
+
+    const universal = SHAPES.universal.build(
+      fillsFrom({ words: { A: 'Man' }, conditions: { B: about('Mortal', 'Greek') } }),
+    );
+    expect(formulaKey(universal)).toBe(
+      formulaKey(formula('∀x(Man(x) → (Mortal(x) ∧ Greek(x)))')),
+    );
+
+    const definition = SHAPES.definition.build(
+      fillsFrom({
+        conditions: { A: about('Depressed'), B: about('Sad', 'LosesInterest') },
+      }),
+    );
+    expect(formulaKey(definition)).toBe(
+      formulaKey(formula('∀x(Depressed(x) ↔ (Sad(x) ∧ LosesInterest(x)))')),
+    );
+  });
+
+  it('reads a compound predicate back in the vocabulary words', () => {
+    expect(describeSentence(formula('∀x(Man(x) → (Mortal(x) ∧ Greek(x)))'), book(words()))).toBe(
+      'Every man is mortal and a Greek.',
+    );
+    expect(describeSentence(formula('∃x(Man(x) ∧ (Mortal(x) ∧ Greek(x)))'), book(words()))).toBe(
+      'Some man is mortal and a Greek.',
+    );
+    expect(describeSentence(formula('∀x(Man(x) → ¬(Mortal(x) ∧ Greek(x)))'), book(words()))).toBe(
+      'No man is mortal and a Greek.',
+    );
+    expect(describeSentence(formula('∀x(Man(x) ↔ (Mortal(x) ∧ Greek(x)))'), book(words()))).toBe(
+      'A thing is a man exactly when it is mortal and a Greek.',
+    );
   });
 });
 

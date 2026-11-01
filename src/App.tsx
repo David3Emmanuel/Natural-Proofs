@@ -231,7 +231,7 @@ export default function App() {
   const jsonText = (): string =>
     JSON.stringify(
       {
-        version: 4,
+        version: 5,
         doc: state.doc,
         vocabulary: state.vocabulary,
         customPatterns: state.customPatterns,

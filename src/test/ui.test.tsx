@@ -179,6 +179,30 @@ describe('the argument editor', () => {
     expect(within(screen.getByRole('region', { name: 'Definitions' })).queryByRole('button', { name: /move to/ })).toBeNull();
   });
 
+  it('builds a compound predicate in one sentence', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const dialog = await openComposer(user, 'premise');
+
+    await user.click(within(dialog).getByRole('tab', { name: /About one thing/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'One thing is a certain way' }));
+    const selects = within(dialog).getAllByRole('combobox');
+    await user.selectOptions(selects[0], 'socrates');
+    await user.selectOptions(selects[1], 'Mortal');
+
+    await user.click(within(dialog).getByRole('button', { name: 'say more' }));
+    await user.selectOptions(within(dialog).getByLabelText('word 2'), 'Man');
+    expect(within(dialog).queryByRole('button', { name: /is not/ })).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Socrates is both mortal and a man.' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
+    expect(claimTexts()).toContain('Socrates is both mortal and a man.');
+    expect(screen.getByText('mortal(Socrates) ∧ man(Socrates)')).toBeTruthy();
+  });
+
   it('asks which reading is meant when a wording has two', async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -337,7 +361,7 @@ describe('the argument editor', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const jsonDialog = await screen.findByRole('dialog', { name: 'Save a copy' });
     const json = (within(jsonDialog).getByLabelText('Save a copy text') as HTMLTextAreaElement).value;
-    expect(json).toContain('"version": 4');
+    expect(json).toContain('"version": 5');
     expect(json).toContain('Every man is mortal.');
 
     await user.click(within(jsonDialog).getByRole('button', { name: 'Copy' }));

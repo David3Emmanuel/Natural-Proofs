@@ -6,7 +6,7 @@ import { SHAPES } from '../logic/shapes';
 export const STORAGE_KEY = 'natural-proofs:v1';
 
 export interface PersistedState {
-  version: 4;
+  version: 5;
   doc: ArgumentDoc;
   vocabulary: Vocabulary;
   customPatterns: Pattern[];
@@ -101,7 +101,7 @@ export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
 
 export function saveState(state: Omit<PersistedState, 'version'>): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 4, ...state }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 5, ...state }));
   } catch {
     // Storage can be full or blocked; losing the autosave is not worth an error.
   }
@@ -127,7 +127,7 @@ export function loadState(): PersistedState | null {
     const doc = normalizeDoc(parsed.doc);
     if (!doc) return null;
     return {
-      version: 4,
+      version: 5,
       doc,
       vocabulary: parsed.vocabulary,
       customPatterns: Array.isArray(parsed.customPatterns) ? (parsed.customPatterns as Pattern[]) : [],

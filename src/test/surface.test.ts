@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Sentence, Vocabulary, Word } from '../types';
+import type { Condition, Sentence, Vocabulary, Word } from '../types';
 import type { Formula } from '../logic/ast';
 import { parseFormula } from '../logic/parser';
 import { formulaKey } from '../logic/ast';
 import { SHAPES, fillsFrom } from '../logic/shapes';
 import type { Pattern } from '../surface/patterns';
 import { SEED_PATTERNS, resolveOption, validatePattern } from '../surface/patterns';
-import { realizeSentence } from '../surface/realize';
+import { realizeSentence, wordingsFor, missingForms } from '../surface/realize';
+import { materialize } from '../state/argument';
 import { createWord, deriveForms, withPhrasing } from '../state/vocabulary';
 import { negatePhrase, pluralize, swapNumber } from '../surface/plural';
 
@@ -33,6 +34,10 @@ const vocabulary: Vocabulary = {
     Loves: word('Loves', 2, 'loves', 'loves', 'loves', 'loves', 'loves', 'is loved by'),
     Wise: word('Wise', 1, 'wise', 'is wise', 'are wise', 'wise', 'wise'),
     Happy: word('Happy', 1, 'happy', 'is happy', 'are happy', 'happy', 'happy'),
+    Depressed: word('Depressed', 1, 'depressed', 'is depressed', 'are depressed', 'depressed person', 'depressed people'),
+    Interest: word('Interest', 1, 'interest', 'has interest', 'have interest', 'interested person', 'interested people'),
+    Sad: word('Sad', 1, 'sad', 'feels sad', 'feel sad', 'sad person', 'sad people'),
+    LosesInterest: word('LosesInterest', 1, 'interest', 'loses interest', 'lose interest', 'person who loses interest', 'people who lose interest'),
   },
   constants: {
     socrates: { symbol: 'socrates', name: 'Socrates' },
@@ -46,7 +51,10 @@ function pattern(id: string) {
   return found;
 }
 
-function sentenceOf(candidate: Pattern, fills: Record<string, string | Sentence>): Sentence {
+function sentenceOf(
+  candidate: Pattern,
+  fills: Record<string, string | Sentence | Condition>,
+): Sentence {
   return {
     shape: candidate.shape,
     patternId: candidate.id,
@@ -56,7 +64,7 @@ function sentenceOf(candidate: Pattern, fills: Record<string, string | Sentence>
   };
 }
 
-function say(candidate: Pattern, fills: Record<string, string | Sentence>): string {
+function say(candidate: Pattern, fills: Record<string, string | Sentence | Condition>): string {
   return realizeSentence(sentenceOf(candidate, fills), vocabulary);
 }
 
@@ -190,6 +198,101 @@ describe('seed patterns', () => {
     const other = resolveOption(ambiguous, notAll);
     expect(other.shape).toBe('existentialNegative');
     expect(say(other, { A: 'Man', B: 'Mortal' })).toBe('Not every man is mortal.');
+  });
+});
+
+describe('compound predicates', () => {
+  const condition = (connective: 'and' | 'or', clauses: Array<[string, boolean?]>): Condition => ({
+    connective,
+    clauses: clauses.map(([symbol, negated]) => ({ symbol, negated })),
+  });
+
+  function formulaOf(
+    candidate: Pattern,
+    fills: Record<string, string | Sentence | Condition>,
+  ): Formula {
+    const built = materialize(sentenceOf(candidate, fills), vocabulary);
+    if ('error' in built) throw new Error(built.error);
+    return built.formula;
+  }
+
+  it('says two ways of being as one phrase', () => {
+    const sentence = sentenceOf(pattern('p.one'), {
+      C: 'socrates',
+      A: condition('and', [['Mortal'], ['Man']]),
+    });
+    expect(realizeSentence(sentence, vocabulary)).toBe('Socrates is both mortal and a man.');
+    expect(formulaKey(formulaOf(pattern('p.one'), sentence.fills))).toBe(
+      formulaKey(formula('Mortal(socrates) ∧ Man(socrates)')),
+    );
+  });
+
+  it('says a compound inside an existential', () => {
+    const sentence = sentenceOf(pattern('ex.there'), {
+      A: 'Man',
+      B: condition('and', [['Depressed'], ['Interest']]),
+    });
+    expect(realizeSentence(sentence, vocabulary)).toBe(
+      'There is a man that is depressed and has interest.',
+    );
+    expect(formulaKey(formulaOf(pattern('ex.there'), sentence.fills))).toBe(
+      formulaKey(formula('∃x(Man(x) ∧ (Depressed(x) ∧ Interest(x)))')),
+    );
+  });
+
+  it('says a compound definition', () => {
+    const sentence = sentenceOf(pattern('d.exactly'), {
+      A: 'Depressed',
+      B: condition('and', [['Sad'], ['LosesInterest']]),
+    });
+    expect(realizeSentence(sentence, vocabulary)).toBe(
+      'A thing is depressed exactly when it feels sad and loses interest.',
+    );
+    expect(formulaKey(formulaOf(pattern('d.exactly'), sentence.fills))).toBe(
+      formulaKey(formula('∀x(Depressed(x) ↔ (Sad(x) ∧ LosesInterest(x)))')),
+    );
+  });
+
+  it('says a compound after "no"', () => {
+    const sentence = sentenceOf(pattern('un.no'), {
+      A: 'Man',
+      B: condition('and', [['Mortal'], ['Happy']]),
+    });
+    expect(realizeSentence(sentence, vocabulary)).toBe('No man is both mortal and happy.');
+    expect(formulaKey(formulaOf(pattern('un.no'), sentence.fills))).toBe(
+      formulaKey(formula('∀x(Man(x) → ¬(Mortal(x) ∧ Happy(x)))')),
+    );
+  });
+
+  it('says a negated clause and a plural subject', () => {
+    expect(
+      say(pattern('p.one'), {
+        C: 'socrates',
+        A: condition('and', [['Mortal', true], ['Happy']]),
+      }),
+    ).toBe('Socrates is not mortal and is happy.');
+    expect(
+      say(pattern('u.all'), {
+        A: 'Man',
+        B: condition('and', [['Mortal'], ['Happy']]),
+      }),
+    ).toBe('All men are both mortal and happy.');
+  });
+
+  it('does not offer a wording that denies the predicate', () => {
+    const fills = {
+      C: 'socrates',
+      A: condition('and', [['Mortal'], ['Happy']]),
+    };
+    expect(missingForms(pattern('p.not'), fills, vocabulary).join(' ')).toMatch(
+      /denies the predicate/,
+    );
+    const allowed = wordingsFor(
+      sentenceOf(pattern('p.one'), fills),
+      SEED_PATTERNS.filter((candidate) => candidate.shape === 'predication'),
+      vocabulary,
+    );
+    expect(allowed.map((candidate) => candidate.id)).toEqual(['p.one']);
   });
 });
 

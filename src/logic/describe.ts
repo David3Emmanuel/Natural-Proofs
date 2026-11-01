@@ -5,6 +5,8 @@ import { negatePhrase } from '../surface/plural';
 import { pretty } from './pretty';
 import type { Model } from './model';
 
+const COPULA = /^(is|are|has|have|does|do|was|were)\b\s*(.*)$/i;
+
 function termName(t: Term, book: PhraseBook): string {
   if (t.kind === 'const') return book.thing(t.name);
   if (t.kind === 'var') return 'it';
@@ -51,6 +53,39 @@ function oneOf(symbol: string, book: PhraseBook): string {
   return book.word(symbol)?.one ?? symbol;
 }
 
+/** A formula over one variable, read as a predicate phrase: "is mortal and Greek". */
+function conditionText(f: Formula, variable: string, book: PhraseBook): string | null {
+  switch (f.kind) {
+    case 'atom': {
+      const symbol = unarySymbol(f, variable);
+      return symbol ? oneOf(symbol, book) : null;
+    }
+    case 'not': {
+      if (f.f.kind === 'atom') {
+        const symbol = unarySymbol(f.f, variable);
+        if (symbol) return negatePhrase(oneOf(symbol, book));
+      }
+      const inner = conditionText(f.f, variable, book);
+      return inner ? `it is not the case that ${inner}` : null;
+    }
+    case 'and':
+    case 'or': {
+      const left = conditionText(f.l, variable, book);
+      const right = conditionText(f.r, variable, book);
+      if (!left || !right) return null;
+      const word = f.kind === 'and' ? 'and' : 'or';
+      const l = COPULA.exec(left);
+      const r = COPULA.exec(right);
+      if (l && r && l[1].toLowerCase() === r[1].toLowerCase()) {
+        return `${l[1]} ${l[2]} ${word} ${r[2]}`;
+      }
+      return `${left} ${word} ${right}`;
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * Read a formula aloud in the vocabulary's own words. Formulas that follow one
  * of the common shapes get the natural determiner; anything else falls back to a
@@ -86,6 +121,14 @@ export function describeFormula(f: Formula, book: PhraseBook): string {
             const right = unarySymbol(body.r.f, variable);
             if (right) return `No ${nounOf(left, book)} ${oneOf(right, book)}`;
           }
+          if (body.r.kind === 'and' || body.r.kind === 'or') {
+            const text = conditionText(body.r, variable, book);
+            if (text) return `Every ${nounOf(left, book)} ${text}`;
+          }
+          if (body.r.kind === 'not') {
+            const text = conditionText(body.r.f, variable, book);
+            if (text) return `No ${nounOf(left, book)} ${text}`;
+          }
         }
       }
       if (f.kind === 'exists' && body.kind === 'and') {
@@ -99,12 +142,16 @@ export function describeFormula(f: Formula, book: PhraseBook): string {
             const right = unarySymbol(body.r.f, variable);
             if (right) return `Not every ${nounOf(left, book)} ${oneOf(right, book)}`;
           }
+          if (body.r.kind === 'and' || body.r.kind === 'or') {
+            const text = conditionText(body.r, variable, book);
+            if (text) return `Some ${nounOf(left, book)} ${text}`;
+          }
         }
       }
       if (f.kind === 'all' && body.kind === 'iff') {
-        const left = unarySymbol(body.l, variable);
-        const right = unarySymbol(body.r, variable);
-        if (left && right) return `A thing ${oneOf(left, book)} exactly when it ${oneOf(right, book)}`;
+        const left = conditionText(body.l, variable, book);
+        const right = conditionText(body.r, variable, book);
+        if (left && right) return `A thing ${left} exactly when it ${right}`;
       }
       if (f.kind === 'all' && body.kind === 'atom') {
         const symbol = unarySymbol(body, variable);

@@ -1,5 +1,15 @@
 import { useMemo, useState } from 'react';
-import type { NamedThing, Sentence, SentenceFill, ShapeId, Vocabulary, Word } from '../types';
+import type {
+  Condition,
+  ConditionClause,
+  NamedThing,
+  Sentence,
+  SentenceFill,
+  ShapeId,
+  Vocabulary,
+  Word,
+} from '../types';
+import { isCondition } from '../types';
 import type { Claim } from '../state/argument';
 import { materialize, newClaim } from '../state/argument';
 import { createWord, formulaText, slugify, uniqueSymbol, withPhrasing } from '../state/vocabulary';
@@ -39,7 +49,7 @@ interface NodeState {
   shape: ShapeId | null;
   pattern: Pattern | null;
   ambiguous: Pattern | null;
-  fills: Record<string, string>;
+  fills: Record<string, string | Condition>;
 }
 
 const EMPTY_NODE: NodeState = { group: 'general', shape: null, pattern: null, ambiguous: null, fills: {} };
@@ -161,7 +171,17 @@ function NodeEditor({
       const phrase = creatorPhrase.trim();
       if (phrase) word = arity === 1 ? withPhrasing(word, phrase) : { ...word, one: phrase };
       onAddWord(word);
-      setNode(path, { fills: { ...node.fills, [creator.role]: symbol } });
+      const current = node.fills[creator.role];
+      if (current && typeof current === 'object') {
+        setNode(path, {
+          fills: {
+            ...node.fills,
+            [creator.role]: { ...current, clauses: [...current.clauses, { symbol }] },
+          },
+        });
+      } else {
+        setNode(path, { fills: { ...node.fills, [creator.role]: symbol } });
+      }
     }
     setCreator(null);
   };
@@ -218,7 +238,9 @@ function NodeEditor({
             <h3>Which words?</h3>
             {depth === 0 && (
               <p className="hint">
-                Choose them here. Parts that are whole sentences are written inside this one.
+                Choose them here. Parts that are whole sentences are written inside this one. A “how
+                it is” part can hold two or more ways of being, joined by “and” or “or”; to join two
+                whole claims instead, choose Two sentences joined.
               </p>
             )}
             <div className="slots">
@@ -240,12 +262,31 @@ function NodeEditor({
                     </div>
                   );
                 }
+                if (role.kind === 'word' && role.form === 'predicate') {
+                  return (
+                    <div key={role.id} className="slot">
+                      <span className="slot__label">{role.prompt}</span>
+                      <div className="slot__controls">
+                        <PredicateSlot
+                          value={node.fills[role.id]}
+                          vocabulary={vocabulary}
+                          onChange={(next) => setNode(path, { fills: { ...node.fills, [role.id]: next } })}
+                        />
+                        <button type="button" className="link" onClick={() => beginCreate(role.id, 'word')}>
+                          + new word
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                const current = node.fills[role.id];
+                const currentWord = typeof current === 'string' ? current : '';
                 return (
                   <label key={role.id} className="slot">
                     <span className="slot__label">{role.prompt}</span>
                     <span className="slot__controls">
                       <select
-                        value={node.fills[role.id] ?? ''}
+                        value={currentWord}
                         onChange={(event) =>
                           setNode(path, { fills: { ...node.fills, [role.id]: event.target.value } })
                         }
@@ -309,7 +350,10 @@ function NodeEditor({
             <section className="composer__block">
               <h3>How would you say it?</h3>
               <div className="wording-list">
-                {shapePatterns.map((candidate) => {
+                {(Object.values(fills).some((value) => isCondition(value))
+                  ? shapePatterns.filter((candidate) => missingForms(candidate, fills, vocabulary).length === 0)
+                  : shapePatterns
+                ).map((candidate) => {
                   const problems = missingForms(candidate, fills, vocabulary);
                   return (
                     <button
@@ -357,6 +401,120 @@ function NodeEditor({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+interface PredicateSlotProps {
+  value: string | Condition | undefined;
+  vocabulary: Vocabulary;
+  onChange(value: string | Condition): void;
+}
+
+/** A word, or two or more ways of being joined by and/or. */
+function PredicateSlot({ value, vocabulary, onChange }: PredicateSlotProps) {
+  const condition: Condition | null = value && typeof value === 'object' ? value : null;
+  const single = typeof value === 'string' ? value : '';
+
+  if (!condition) {
+    return (
+      <span className="predicate-slot">
+        <select value={single} onChange={(event) => onChange(event.target.value)}>
+          <option value="">choose…</option>
+          {optionsFor('word', vocabulary).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="link"
+          disabled={!single}
+          onClick={() => onChange({ connective: 'and', clauses: [{ symbol: single }, { symbol: '' }] })}
+        >
+          say more
+        </button>
+      </span>
+    );
+  }
+
+  const clauses = condition.clauses;
+  const emit = (next: ConditionClause[], connective: 'and' | 'or'): void => {
+    if (next.length === 1 && !next[0].negated) {
+      onChange(next[0].symbol);
+      return;
+    }
+    onChange({ connective, clauses: next });
+  };
+
+  return (
+    <div className="condition">
+      <div className="condition__head">
+        <select
+          value={condition.connective}
+          aria-label="How the parts are joined"
+          onChange={(event) => onChange({ ...condition, connective: event.target.value as 'and' | 'or' })}
+        >
+          <option value="and">all of these</option>
+          <option value="or">any of these</option>
+        </select>
+        {!clauses[0]?.negated && (
+          <button type="button" className="link" onClick={() => onChange(clauses[0]?.symbol ?? '')}>
+            use one word
+          </button>
+        )}
+      </div>
+      {clauses.map((clause, index) => (
+        <div key={index} className="condition__row">
+          <select
+            value={clause.symbol}
+            aria-label={`word ${index + 1}`}
+            onChange={(event) =>
+              emit(
+                clauses.map((item, i) => (i === index ? { ...item, symbol: event.target.value } : item)),
+                condition.connective,
+              )
+            }
+          >
+            <option value="">choose…</option>
+            {optionsFor('word', vocabulary).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <label className="condition__not">
+            <input
+              type="checkbox"
+              checked={Boolean(clause.negated)}
+              onChange={(event) =>
+                emit(
+                  clauses.map((item, i) =>
+                    i === index ? { ...item, negated: event.target.checked } : item,
+                  ),
+                  condition.connective,
+                )
+              }
+            />
+            not
+          </label>
+          <button
+            type="button"
+            className="link"
+            onClick={() => emit(clauses.filter((_, i) => i !== index), condition.connective)}
+          >
+            remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="link"
+        onClick={() => emit([...clauses, { symbol: '' }], condition.connective)}
+      >
+        + another
+      </button>
     </div>
   );
 }
