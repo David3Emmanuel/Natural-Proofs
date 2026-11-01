@@ -1,84 +1,78 @@
 import type { Formula } from '../logic/ast';
-import { collectSignature } from '../logic/ast';
-import { checkArgument } from '../logic/entailment';
-import type { Verdict } from '../logic/entailment';
-import { suggestAssumptions } from '../logic/abduction';
-import type { AbductionResult } from '../logic/abduction';
+import { checkConclusion } from '../logic/entailment';
+import type { ConclusionCheck } from '../logic/entailment';
 import { describeSentence } from '../logic/describe';
-import { arityIssues, conclusion, duplicateGroups, premises } from './argument';
+import { allClaims, arityIssues, claimLabel, duplicateGroups, premiseFormulas } from './argument';
+import type { Claim } from './argument';
 import { phraseBook } from './vocabulary';
 import type { WorkspaceState } from './reducer';
 
+export interface ConclusionAnalysis {
+  claim: Claim;
+  check: ConclusionCheck;
+}
+
 export interface Analysis {
   issues: string[];
-  verdict: Verdict | null;
-  assumptions: AbductionResult | null;
+  /** One entry per conclusion, in document order. Empty while there are issues. */
+  conclusions: ConclusionAnalysis[];
   duplicates: string[][];
   readings: Record<string, string>;
   premiseFormulas: Formula[];
-  conclusionFormula: Formula | null;
+  /** True when the premises themselves cannot all be true. */
+  inconsistent: boolean;
   error?: string;
 }
 
 const EMPTY: Analysis = {
   issues: [],
-  verdict: null,
-  assumptions: null,
+  conclusions: [],
   duplicates: [],
   readings: {},
   premiseFormulas: [],
-  conclusionFormula: null,
+  inconsistent: false,
 };
 
 export function analyze(state: WorkspaceState): Analysis {
   const { doc, vocabulary } = state;
   const book = phraseBook(vocabulary);
   const readings: Record<string, string> = {};
-  for (const claim of doc.claims) {
+  for (const claim of allClaims(doc)) {
     if (claim.formula) readings[claim.id] = describeSentence(claim.formula, book);
   }
 
   try {
     const issues: string[] = [];
-    const conclusionClaim = conclusion(doc);
-    if (doc.claims.length === 0) issues.push('Add a sentence to get started.');
-    else if (!conclusionClaim) issues.push('Mark which sentence is the conclusion.');
-    if (conclusionClaim && !conclusionClaim.formula) {
-      issues.push(`The conclusion (“${conclusionClaim.text || 'untitled'}”) has no formula yet.`);
+    if (doc.premises.length === 0 && doc.conclusions.length === 0) {
+      issues.push('Add a premise or a conclusion to get started.');
+    } else if (doc.conclusions.length === 0) {
+      issues.push('Add a conclusion.');
     }
-    doc.claims.forEach((claim, index) => {
-      if (!claim.formula && claim.id !== doc.conclusionId) {
-        issues.push(`Sentence ${index + 1} has no formula yet.`);
-      }
+    doc.premises.forEach((claim, index) => {
+      if (!claim.formula) issues.push(`Premise ${index + 1} has no formula yet.`);
     });
-    issues.push(...arityIssues(doc.claims));
+    doc.conclusions.forEach((claim, index) => {
+      if (!claim.formula) issues.push(`Conclusion ${claimLabel('conclusions', index)} has no formula yet.`);
+    });
+    issues.push(...arityIssues(allClaims(doc)));
 
-    const premiseFormulas = premises(doc)
-      .map((claim) => claim.formula)
-      .filter((formula): formula is Formula => Boolean(formula));
-    const conclusionFormula = conclusionClaim?.formula ?? null;
-
-    if (issues.length > 0 || !conclusionFormula) {
+    const formulas = premiseFormulas(doc);
+    if (issues.length > 0) {
       return { ...EMPTY, issues, readings, duplicates: duplicateGroups(doc) };
     }
 
-    const verdict = checkArgument(premiseFormulas, conclusionFormula);
-    let assumptions: AbductionResult | null = null;
-    if (verdict.status === 'invalid') {
-      const signature = collectSignature([...premiseFormulas, conclusionFormula]);
-      assumptions = suggestAssumptions(premiseFormulas, conclusionFormula, verdict.models, signature, {
-        maxChecks: 120,
-      });
-    }
+    const conclusions = doc.conclusions.map((claim) => ({
+      claim,
+      check: checkConclusion(formulas, claim.formula!),
+    }));
 
     return {
       issues: [],
-      verdict,
-      assumptions,
+      conclusions,
       duplicates: duplicateGroups(doc),
       readings,
-      premiseFormulas,
-      conclusionFormula,
+      premiseFormulas: formulas,
+      inconsistent: conclusions.some((entry) => entry.check.status === 'inconsistent'),
     };
   } catch (error) {
     return {

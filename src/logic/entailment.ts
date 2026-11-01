@@ -99,3 +99,44 @@ export function checkArgument(
 }
 
 export type VerdictStatus = Verdict['status'];
+
+export type ConclusionStatus =
+  | 'must-be-true'
+  | 'must-be-false'
+  | 'undetermined'
+  | 'unknown'
+  | 'inconsistent';
+
+export interface ConclusionCheck {
+  status: ConclusionStatus;
+  /** Premises entail the conclusion. */
+  positive: Verdict;
+  /** Premises entail the negation of the conclusion, when it was checked. */
+  negative: Verdict | null;
+}
+
+/**
+ * Answer a question about a conclusion in three ways rather than one.
+ *
+ * `must-be-false` is a definite answer, and is decided by refuting the
+ * negation: the conclusion is false in every situation the premises allow.
+ * Leaving it as "does not follow" would make the reader write the negation
+ * themselves.
+ */
+export function checkConclusion(
+  premises: Formula[],
+  conclusion: Formula,
+  opts: CheckOptions = {},
+): ConclusionCheck {
+  const positive = checkArgument(premises, conclusion, opts);
+  if (positive.status === 'valid') return { status: 'must-be-true', positive, negative: null };
+  if (positive.status === 'inconsistent') return { status: 'inconsistent', positive, negative: null };
+
+  const negative = checkArgument(premises, Not(conclusion), opts);
+  if (negative.status === 'valid') return { status: 'must-be-false', positive, negative };
+  if (negative.status === 'inconsistent') return { status: 'inconsistent', positive, negative };
+  if (positive.status === 'invalid' && negative.status === 'invalid') {
+    return { status: 'undetermined', positive, negative };
+  }
+  return { status: 'unknown', positive, negative };
+}

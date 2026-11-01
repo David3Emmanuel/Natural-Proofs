@@ -1,5 +1,6 @@
 import type { NamedThing, Vocabulary, Word } from '../types';
-import type { ArgumentDoc, Claim } from './argument';
+import type { ArgumentDoc, Claim, ClaimListId } from './argument';
+import { claimsOf, withList } from './argument';
 import type { Pattern } from '../surface/patterns';
 import { EXAMPLES } from './examples';
 import { loadState } from './storage';
@@ -15,12 +16,12 @@ export type Action =
   | { type: 'load-example'; id: string }
   | { type: 'load-state'; state: WorkspaceState }
   | { type: 'title'; title: string }
-  | { type: 'add-claim'; claim: Claim }
-  | { type: 'add-claims'; claims: Claim[] }
-  | { type: 'update-claim'; id: string; patch: Partial<Claim> }
-  | { type: 'remove-claim'; id: string }
-  | { type: 'set-conclusion'; id: string }
-  | { type: 'move-claim'; id: string; direction: -1 | 1 }
+  | { type: 'add-claim'; list: ClaimListId; claim: Claim }
+  | { type: 'add-claims'; list: ClaimListId; claims: Claim[] }
+  | { type: 'update-claim'; list: ClaimListId; id: string; patch: Partial<Claim> }
+  | { type: 'remove-claim'; list: ClaimListId; id: string }
+  | { type: 'move-claim'; list: ClaimListId; id: string; direction: -1 | 1 }
+  | { type: 'transfer-claim'; from: ClaimListId; to: ClaimListId; id: string }
   | { type: 'upsert-word'; word: Word }
   | { type: 'remove-word'; symbol: string }
   | { type: 'upsert-thing'; thing: NamedThing }
@@ -43,8 +44,12 @@ export function initialState(): WorkspaceState {
   return { doc: example.doc, vocabulary: example.vocabulary, customPatterns: [], showFormulas: true };
 }
 
-function replaceClaim(doc: ArgumentDoc, id: string, patch: Partial<Claim>): ArgumentDoc {
-  return { ...doc, claims: doc.claims.map((claim) => (claim.id === id ? { ...claim, ...patch } : claim)) };
+function updateList(
+  doc: ArgumentDoc,
+  list: ClaimListId,
+  change: (claims: Claim[]) => Claim[],
+): ArgumentDoc {
+  return withList(doc, list, change(claimsOf(doc, list)));
 }
 
 export function reducer(state: WorkspaceState, action: Action): WorkspaceState {
@@ -59,32 +64,48 @@ export function reducer(state: WorkspaceState, action: Action): WorkspaceState {
       return action.state;
     case 'title':
       return { ...state, doc: { ...state.doc, title: action.title } };
-    case 'add-claim': {
-      const doc = { ...state.doc, claims: [...state.doc.claims, action.claim] };
-      if (!doc.conclusionId) return { ...state, doc: { ...doc, conclusionId: action.claim.id } };
-      return { ...state, doc };
-    }
-    case 'add-claims': {
-      const doc = { ...state.doc, claims: [...state.doc.claims, ...action.claims] };
-      return { ...state, doc };
-    }
+    case 'add-claim':
+      return { ...state, doc: updateList(state.doc, action.list, (claims) => [...claims, action.claim]) };
+    case 'add-claims':
+      return {
+        ...state,
+        doc: updateList(state.doc, action.list, (claims) => [...claims, ...action.claims]),
+      };
     case 'update-claim':
-      return { ...state, doc: replaceClaim(state.doc, action.id, action.patch) };
-    case 'remove-claim': {
-      const claims = state.doc.claims.filter((claim) => claim.id !== action.id);
-      const conclusionId = state.doc.conclusionId === action.id ? (claims[claims.length - 1]?.id ?? null) : state.doc.conclusionId;
-      return { ...state, doc: { ...state.doc, claims, conclusionId } };
-    }
-    case 'set-conclusion':
-      return { ...state, doc: { ...state.doc, conclusionId: action.id } };
-    case 'move-claim': {
-      const claims = [...state.doc.claims];
-      const index = claims.findIndex((claim) => claim.id === action.id);
-      const target = index + action.direction;
-      if (index < 0 || target < 0 || target >= claims.length) return state;
-      const [moved] = claims.splice(index, 1);
-      claims.splice(target, 0, moved);
-      return { ...state, doc: { ...state.doc, claims } };
+      return {
+        ...state,
+        doc: updateList(state.doc, action.list, (claims) =>
+          claims.map((claim) => (claim.id === action.id ? { ...claim, ...action.patch } : claim)),
+        ),
+      };
+    case 'remove-claim':
+      return {
+        ...state,
+        doc: updateList(state.doc, action.list, (claims) =>
+          claims.filter((claim) => claim.id !== action.id),
+        ),
+      };
+    case 'move-claim':
+      return {
+        ...state,
+        doc: updateList(state.doc, action.list, (claims) => {
+          const index = claims.findIndex((claim) => claim.id === action.id);
+          const target = index + action.direction;
+          if (index < 0 || target < 0 || target >= claims.length) return claims;
+          const next = [...claims];
+          const [moved] = next.splice(index, 1);
+          next.splice(target, 0, moved);
+          return next;
+        }),
+      };
+    case 'transfer-claim': {
+      if (action.from === action.to) return state;
+      const from = claimsOf(state.doc, action.from);
+      const claim = from.find((item) => item.id === action.id);
+      if (!claim) return state;
+      const without = withList(state.doc, action.from, from.filter((item) => item.id !== action.id));
+      const to = claimsOf(without, action.to);
+      return { ...state, doc: withList(without, action.to, [...to, claim]) };
     }
     case 'upsert-word':
       return {

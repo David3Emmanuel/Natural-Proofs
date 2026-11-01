@@ -3,7 +3,8 @@ import { EXAMPLES } from '../state/examples';
 
 interface ToolbarProps {
   title: string;
-  status: 'none' | 'valid' | 'invalid' | 'unknown' | 'warn' | 'setup';
+  status: 'none' | 'settled' | 'open' | 'warn' | 'setup';
+  statusText: string;
   showFormulas: boolean;
   onTitle(value: string): void;
   onToggleFormulas(): void;
@@ -17,18 +18,10 @@ interface ToolbarProps {
   onImport(file: File): void;
 }
 
-const STATUS_LABEL: Record<ToolbarProps['status'], string> = {
-  none: 'not checked',
-  valid: 'follows',
-  invalid: 'does not follow',
-  unknown: 'undetermined',
-  warn: 'premises conflict',
-  setup: 'needs attention',
-};
-
 export function Toolbar({
   title,
   status,
+  statusText,
   showFormulas,
   onTitle,
   onToggleFormulas,
@@ -51,7 +44,7 @@ export function Toolbar({
     <header className="toolbar">
       <div className="toolbar__brand">
         <span className="toolbar__name">Natural Proofs</span>
-        <span className={`status status--${status}`}>{STATUS_LABEL[status]}</span>
+        <span className={`status status--${status}`}>{statusText}</span>
       </div>
 
       <label className="toolbar__title">

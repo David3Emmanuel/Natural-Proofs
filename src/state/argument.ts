@@ -14,14 +14,16 @@ export interface Claim {
   source: 'built' | 'raw';
   /** The composed sentence, when the claim came from the composer. */
   sentence?: Sentence;
-  useAsPremise: boolean;
   issue?: string;
 }
 
+/** Premises and conclusions are separate lists: a sentence is one or the other. */
+export type ClaimListId = 'premises' | 'conclusions';
+
 export interface ArgumentDoc {
   title: string;
-  claims: Claim[];
-  conclusionId: string | null;
+  premises: Claim[];
+  conclusions: Claim[];
 }
 
 let idCounter = 0;
@@ -36,7 +38,7 @@ export function newId(prefix = 'c'): string {
 }
 
 export function emptyDocument(): ArgumentDoc {
-  return { title: 'An argument', claims: [], conclusionId: null };
+  return { title: 'An argument', premises: [], conclusions: [] };
 }
 
 export function newClaim(parts: Partial<Claim> = {}): Claim {
@@ -45,21 +47,31 @@ export function newClaim(parts: Partial<Claim> = {}): Claim {
     text: '',
     formula: null,
     source: 'raw',
-    useAsPremise: true,
     ...parts,
   };
 }
 
-export function premises(doc: ArgumentDoc): Claim[] {
-  return doc.claims.filter((c) => c.id !== doc.conclusionId && c.useAsPremise);
+export function claimsOf(doc: ArgumentDoc, list: ClaimListId): Claim[] {
+  return list === 'premises' ? doc.premises : doc.conclusions;
 }
 
-export function conclusion(doc: ArgumentDoc): Claim | null {
-  return doc.claims.find((c) => c.id === doc.conclusionId) ?? null;
+export function allClaims(doc: ArgumentDoc): Claim[] {
+  return [...doc.premises, ...doc.conclusions];
 }
 
-export function claimIndex(doc: ArgumentDoc, id: string): number {
-  return doc.claims.findIndex((c) => c.id === id);
+export function withList(doc: ArgumentDoc, list: ClaimListId, claims: Claim[]): ArgumentDoc {
+  return list === 'premises' ? { ...doc, premises: claims } : { ...doc, conclusions: claims };
+}
+
+export function premiseFormulas(doc: ArgumentDoc): Formula[] {
+  return doc.premises
+    .map((claim) => claim.formula)
+    .filter((formula): formula is Formula => Boolean(formula));
+}
+
+/** How a claim is labelled in the interface: 1..n for premises, C1..Cn for conclusions. */
+export function claimLabel(list: ClaimListId, index: number): string {
+  return list === 'premises' ? `${index + 1}` : `C${index + 1}`;
 }
 
 /** Turn a sentence tree into a formula and the sentence it realizes. */
@@ -104,10 +116,10 @@ export function materialize(
   }
 }
 
-/** Claim ids whose formulas say the same thing. */
+/** Claim ids whose formulas say the same thing, across both lists. */
 export function duplicateGroups(doc: ArgumentDoc): string[][] {
   const byKey = new Map<string, string[]>();
-  for (const claim of doc.claims) {
+  for (const claim of allClaims(doc)) {
     if (!claim.formula) continue;
     const key = formulaKey(claim.formula);
     const group = byKey.get(key) ?? [];

@@ -18,6 +18,8 @@ export interface AddPayload {
 
 interface ComposerProps {
   open: boolean;
+  /** Which list the finished sentence will join. */
+  target: 'premises' | 'conclusions';
   vocabulary: Vocabulary;
   customPatterns: Pattern[];
   onClose(): void;
@@ -379,7 +381,7 @@ function safeSentence(
   }
 }
 
-export function Composer({ open, vocabulary, customPatterns, onClose, onAdd }: ComposerProps) {
+export function Composer({ open, target, vocabulary, customPatterns, onClose, onAdd }: ComposerProps) {
   const [nodes, setNodes] = useState<Record<string, NodeState>>({});
   const [customText, setCustomText] = useState('');
   const [editedText, setEditedText] = useState(false);
@@ -445,7 +447,6 @@ export function Composer({ open, vocabulary, customPatterns, onClose, onAdd }: C
           formula: rawParsed?.formula ?? null,
           raw: rawText,
           source: 'raw',
-          useAsPremise: true,
         })
       : newClaim({
           text: finalText,
@@ -476,6 +477,11 @@ export function Composer({ open, vocabulary, customPatterns, onClose, onAdd }: C
         </header>
 
         <div className="sheet__body">
+          <p className="hint">
+            {target === 'conclusions'
+              ? 'This will be added as a conclusion, checked against every premise.'
+              : 'This will be added as a premise.'}
+          </p>
           <button
             type="button"
             className="link"

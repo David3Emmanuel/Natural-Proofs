@@ -5,7 +5,7 @@ import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { findSituation } from '../logic/search';
 import { evaluate, isCountermodel } from '../logic/eval';
-import { checkArgument } from '../logic/entailment';
+import { checkArgument, checkConclusion } from '../logic/entailment';
 import { suggestAssumptions } from '../logic/abduction';
 import { describeSentence } from '../logic/describe';
 import { SHAPES, fillsFrom } from '../logic/shapes';
@@ -231,6 +231,39 @@ describe('entailment', () => {
     const conclusion = formula('P');
     const verdict = checkArgument(premises, conclusion);
     expect(verdict.status).not.toBe('valid');
+  });
+
+  it('answers must-be-true, must-be-false and undetermined without a written negation', () => {
+    const premises = [
+      formula('∀x(Backstage(x) → VIP(x))'),
+      formula('∀x(Volunteer(x) → ¬Backstage(x))'),
+      formula('VIP(priya)'),
+      formula('Volunteer(marco)'),
+    ];
+
+    const mustTrue = checkConclusion(premises, formula('¬Backstage(marco)'));
+    expect(mustTrue.status).toBe('must-be-true');
+    expect(mustTrue.negative).toBeNull();
+
+    const mustFalse = checkConclusion(premises, formula('∃x(Backstage(x) ∧ ¬VIP(x))'));
+    expect(mustFalse.status).toBe('must-be-false');
+    expect(mustFalse.negative?.status).toBe('valid');
+
+    const undetermined = checkConclusion(premises, formula('Backstage(priya)'));
+    expect(undetermined.status).toBe('undetermined');
+    expect(undetermined.positive.status).toBe('invalid');
+    expect(undetermined.negative?.status).toBe('invalid');
+  });
+
+  it('reports contradictory premises once, whatever the conclusion', () => {
+    const check = checkConclusion([formula('P'), formula('¬P')], formula('Q'));
+    expect(check.status).toBe('inconsistent');
+    expect(check.negative).toBeNull();
+  });
+
+  it('decides tautologies and contradictions against empty premises', () => {
+    expect(checkConclusion([], formula('P ∨ ¬P')).status).toBe('must-be-true');
+    expect(checkConclusion([], formula('P ∧ ¬P')).status).toBe('must-be-false');
   });
 });
 

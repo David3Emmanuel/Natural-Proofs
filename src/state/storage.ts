@@ -6,7 +6,7 @@ import { SHAPES } from '../logic/shapes';
 export const STORAGE_KEY = 'natural-proofs:v1';
 
 export interface PersistedState {
-  version: 2;
+  version: 3;
   doc: ArgumentDoc;
   vocabulary: Vocabulary;
   customPatterns: Pattern[];
@@ -23,6 +23,16 @@ interface StoredSurface {
 
 interface StoredClaim extends Partial<Claim> {
   surface?: StoredSurface;
+  /** Only present in documents saved before premises and conclusions split. */
+  useAsPremise?: boolean;
+}
+
+interface StoredDoc {
+  title?: unknown;
+  premises?: unknown;
+  conclusions?: unknown;
+  claims?: unknown;
+  conclusionId?: unknown;
 }
 
 /**
@@ -51,9 +61,38 @@ function migrateClaim(stored: StoredClaim): Claim {
   };
 }
 
+/**
+ * Bring a document of any saved version up to date. Before version 3 there was
+ * one list with a marked conclusion and optional asides; asides are dropped
+ * because compounds now hold their parts inside themselves.
+ */
+export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
+  const title = typeof raw.title === 'string' ? raw.title : 'An argument';
+
+  if (Array.isArray(raw.premises) || Array.isArray(raw.conclusions)) {
+    const premises = Array.isArray(raw.premises) ? (raw.premises as StoredClaim[]) : [];
+    const conclusions = Array.isArray(raw.conclusions) ? (raw.conclusions as StoredClaim[]) : [];
+    return { title, premises: premises.map(migrateClaim), conclusions: conclusions.map(migrateClaim) };
+  }
+
+  if (Array.isArray(raw.claims)) {
+    const stored = raw.claims as StoredClaim[];
+    const conclusionId = typeof raw.conclusionId === 'string' ? raw.conclusionId : null;
+    return {
+      title,
+      premises: stored
+        .filter((claim) => claim.id !== conclusionId && claim.useAsPremise !== false)
+        .map(migrateClaim),
+      conclusions: stored.filter((claim) => claim.id === conclusionId).map(migrateClaim),
+    };
+  }
+
+  return null;
+}
+
 export function saveState(state: Omit<PersistedState, 'version'>): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, ...state }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 3, ...state }));
   } catch {
     // Storage can be full or blocked; losing the autosave is not worth an error.
   }
@@ -68,16 +107,21 @@ export function loadState(): PersistedState | null {
   }
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<PersistedState> & { doc?: { claims?: unknown } };
-    if (!parsed.doc || !Array.isArray(parsed.doc.claims)) return null;
+    const parsed = JSON.parse(raw) as {
+      doc?: StoredDoc;
+      vocabulary?: Vocabulary;
+      customPatterns?: unknown;
+      showFormulas?: unknown;
+    };
+    if (!parsed.doc) return null;
     if (!parsed.vocabulary || typeof parsed.vocabulary.words !== 'object') return null;
-
-    const claims = (parsed.doc.claims as StoredClaim[]).map(migrateClaim);
+    const doc = normalizeDoc(parsed.doc);
+    if (!doc) return null;
     return {
-      version: 2,
-      doc: { ...parsed.doc, claims } as ArgumentDoc,
+      version: 3,
+      doc,
       vocabulary: parsed.vocabulary,
-      customPatterns: Array.isArray(parsed.customPatterns) ? parsed.customPatterns : [],
+      customPatterns: Array.isArray(parsed.customPatterns) ? (parsed.customPatterns as Pattern[]) : [],
       showFormulas: Boolean(parsed.showFormulas),
     };
   } catch {

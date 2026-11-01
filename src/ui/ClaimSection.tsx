@@ -1,78 +1,93 @@
-import type { Claim } from '../state/argument';
+import type { Claim, ClaimListId } from '../state/argument';
+import { claimLabel } from '../state/argument';
 import type { Pattern } from '../surface/patterns';
 import type { Vocabulary } from '../types';
+import type { ConclusionStatus } from '../logic/entailment';
 import { ClaimRow } from './ClaimRow';
 
-interface ClaimListProps {
+interface ClaimSectionProps {
+  title: string;
+  list: ClaimListId;
   claims: Claim[];
-  conclusionId: string | null;
   showFormulas: boolean;
   readings: Record<string, string>;
   duplicates: string[][];
+  /** Display labels for every claim in the document, both lists. */
+  labels: Record<string, string>;
+  badges?: Record<string, ConclusionStatus>;
+  focusedId?: string | null;
   patterns: Pattern[];
   vocabulary: Vocabulary;
   onUpdate(id: string, patch: Partial<Claim>): void;
   onRemove(id: string): void;
-  onSetConclusion(id: string): void;
   onMove(id: string, direction: -1 | 1): void;
   onChangeWording(id: string, pattern: Pattern): void;
+  onTransfer(id: string): void;
+  onDetails?(id: string): void;
   onAdd(): void;
+  addLabel: string;
+  emptyHint?: string;
 }
 
-export function ClaimList({
+export function ClaimSection({
+  title,
+  list,
   claims,
-  conclusionId,
   showFormulas,
   readings,
   duplicates,
+  labels,
+  badges,
+  focusedId,
   patterns,
   vocabulary,
   onUpdate,
   onRemove,
-  onSetConclusion,
   onMove,
   onChangeWording,
+  onTransfer,
+  onDetails,
   onAdd,
-}: ClaimListProps) {
-  const numberFor = (id: string): number => claims.findIndex((claim) => claim.id === id) + 1;
-  const duplicateNumbers = (id: string): number[] =>
-    (duplicates.find((group) => group.includes(id)) ?? []).filter((other) => other !== id).map(numberFor);
+  addLabel,
+  emptyHint,
+}: ClaimSectionProps) {
+  const duplicateLabels = (id: string): string[] =>
+    (duplicates.find((group) => group.includes(id)) ?? [])
+      .filter((other) => other !== id)
+      .map((other) => labels[other] ?? other);
 
   return (
-    <section className="document" aria-label="The argument">
+    <section className="claim-section" aria-label={title}>
+      <h2 className="claim-section__title">{title}</h2>
+      {claims.length === 0 && emptyHint && <p className="claim-section__empty">{emptyHint}</p>}
       <ol className="claims">
         {claims.map((claim, index) => (
           <ClaimRow
             key={claim.id}
             claim={claim}
-            index={index}
-            isConclusion={claim.id === conclusionId}
+            label={claimLabel(list, index)}
+            role={list}
             showFormulas={showFormulas}
             reading={readings[claim.id]}
-            duplicateWith={duplicateNumbers(claim.id)}
+            duplicateWith={duplicateLabels(claim.id)}
             wordingOptions={claim.sentence ? patterns.filter((pattern) => pattern.shape === claim.sentence?.shape) : []}
             vocabulary={vocabulary}
             canMoveUp={index > 0}
             canMoveDown={index < claims.length - 1}
+            badge={badges?.[claim.id]}
+            focused={claim.id === focusedId}
             onUpdate={(patch) => onUpdate(claim.id, patch)}
             onRemove={() => onRemove(claim.id)}
-            onSetConclusion={() => onSetConclusion(claim.id)}
             onMove={(direction) => onMove(claim.id, direction)}
             onChangeWording={(pattern) => onChangeWording(claim.id, pattern)}
+            onTransfer={() => onTransfer(claim.id)}
+            onDetails={onDetails ? () => onDetails(claim.id) : undefined}
           />
         ))}
       </ol>
-
       <button type="button" className="add-claim" onClick={onAdd}>
-        <span aria-hidden>+</span> Add a sentence
+        <span aria-hidden>+</span> {addLabel}
       </button>
-
-      {claims.length > 0 && (
-        <p className="document__hint">
-          The sentence marked <span className="mono">⊢</span> is the conclusion. The rest are the
-          premises it is supposed to follow from.
-        </p>
-      )}
     </section>
   );
 }

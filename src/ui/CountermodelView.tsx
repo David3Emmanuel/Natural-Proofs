@@ -8,8 +8,9 @@ import type { Vocabulary } from '../types';
 interface CountermodelViewProps {
   models: Model[];
   vocabulary: Vocabulary;
-  claims: Claim[];
-  conclusionId: string | null;
+  premises: Claim[];
+  conclusion: Claim;
+  heading: string;
 }
 
 function objectName(model: Model, object: string, vocabulary: Vocabulary): string {
@@ -23,21 +24,19 @@ function objectName(model: Model, object: string, vocabulary: Vocabulary): strin
   return `thing ${index + 1}`;
 }
 
-export function CountermodelView({ models, vocabulary, claims, conclusionId }: CountermodelViewProps) {
+export function CountermodelView({ models, vocabulary, premises, conclusion, heading }: CountermodelViewProps) {
   const [shown, setShown] = useState(0);
   if (models.length === 0) return null;
   const model = models[Math.min(shown, models.length - 1)] ?? models[0];
 
-  const relevant = claims.filter(
-    (claim) => claim.formula && (claim.useAsPremise || claim.id === conclusionId),
-  );
+  const relevant = [...premises, conclusion].filter((claim) => claim.formula);
   const signature = collectSignature(relevant.map((claim) => claim.formula!));
   const predicates = [...signature.preds.entries()].filter(([pred]) => pred !== '=');
 
   return (
-    <section className="panel" aria-label="Counterexample">
+    <section className="panel" aria-label={heading}>
       <header className="panel__head">
-        <h2>A situation where the premises hold and the conclusion fails</h2>
+        <h2>{heading}</h2>
         {models.length > 1 && (
           <div className="pager">
             <button type="button" className="link" onClick={() => setShown((shown + models.length - 1) % models.length)}>
@@ -86,7 +85,7 @@ export function CountermodelView({ models, vocabulary, claims, conclusionId }: C
       <ul className="model__checks">
         {relevant.map((claim) => {
           const truth = evaluate(claim.formula!, model);
-          const isConclusion = claim.id === conclusionId;
+          const isConclusion = claim.id === conclusion.id;
           return (
             <li key={claim.id} className={truth ? 'check check--true' : 'check check--false'}>
               <span className="check__mark" aria-hidden>

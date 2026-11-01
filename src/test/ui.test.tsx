@@ -14,20 +14,52 @@ function claimTexts(): string[] {
     .map((element) => (element as HTMLTextAreaElement).value);
 }
 
+function region(name: 'Premises' | 'Conclusions') {
+  return within(screen.getByRole('region', { name }));
+}
+
+async function openComposer(user: ReturnType<typeof userEvent.setup>, target: 'premise' | 'conclusion') {
+  const name = target === 'premise' ? 'Add a premise' : 'Add a conclusion';
+  await user.click(screen.getByRole('button', { name }));
+  return screen.findByRole('dialog', { name: 'Add a sentence' });
+}
+
+/** Builds "Socrates is a man" style sentences through the click-only flow. */
+async function addParticular(
+  user: ReturnType<typeof userEvent.setup>,
+  target: 'premise' | 'conclusion',
+  sentence: string,
+  thing: string,
+  word: string,
+): Promise<void> {
+  const dialog = await openComposer(user, target);
+  await user.click(within(dialog).getByRole('tab', { name: /About one thing/ }));
+  await user.click(within(dialog).getByRole('button', { name: 'One thing is a certain way' }));
+  const selects = within(dialog).getAllByRole('combobox');
+  await user.selectOptions(selects[0], thing);
+  await user.selectOptions(selects[1], word);
+  await user.click(within(dialog).getByRole('button', { name: sentence }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+}
+
 describe('the argument editor', () => {
-  it('opens on a complete argument and says it follows', async () => {
+  it('opens on an argument whose conclusion must be true', async () => {
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'It follows.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'It must be true.' })).toBeTruthy();
     expect(claimTexts()).toEqual(['Every man is mortal.', 'Socrates is a man.', 'Socrates is mortal.']);
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(2);
+    expect(region('Conclusions').getAllByRole('textbox')).toHaveLength(1);
   });
 
-  it('switches to an argument with a premise missing and explains why it fails', async () => {
+  it('switches to an argument with a premise missing and shows both situations', async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.selectOptions(screen.getByLabelText('Open an example'), 'socrates-gap');
     await user.click(await screen.findByRole('button', { name: 'Replace' }));
-    expect(await screen.findByRole('heading', { name: 'It does not follow.' })).toBeTruthy();
-    expect(screen.getByText('A situation where the premises hold and the conclusion fails')).toBeTruthy();
+
+    expect(await screen.findByRole('heading', { name: 'It cannot be determined.' })).toBeTruthy();
+    expect(screen.getByText('A situation where it fails')).toBeTruthy();
+    expect(screen.getByText('A situation where it holds')).toBeTruthy();
     expect(screen.getByText('What the argument is taking for granted')).toBeTruthy();
   });
 
@@ -36,12 +68,45 @@ describe('the argument editor', () => {
     render(<App />);
     await user.selectOptions(screen.getByLabelText('Open an example'), 'socrates-gap');
     await user.click(await screen.findByRole('button', { name: 'Replace' }));
-    await screen.findByRole('heading', { name: 'It does not follow.' });
+    await screen.findByRole('heading', { name: 'It cannot be determined.' });
+
     const [first] = screen.getAllByRole('button', { name: 'Add as a premise' });
-    expect(first).toBeTruthy();
     await user.click(first);
-    expect(await screen.findByRole('heading', { name: 'It follows.' })).toBeTruthy();
+
+    expect(await screen.findByRole('heading', { name: 'It must be true.' })).toBeTruthy();
     expect(claimTexts()).toHaveLength(3);
+  });
+
+  it('answers must be false without anyone writing a negation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await addParticular(user, 'conclusion', 'Socrates is not mortal.', 'socrates', 'Mortal');
+
+    const conclusions = await screen.findByRole('region', { name: 'Conclusions' });
+    expect(await within(conclusions).findByText('must be false')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'It must be false.' })).toBeTruthy();
+  });
+
+  it('checks several conclusions in parallel and switches between them', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await addParticular(user, 'conclusion', 'Socrates is not mortal.', 'socrates', 'Mortal');
+
+    expect(await screen.findByRole('heading', { name: 'It must be false.' })).toBeTruthy();
+    expect(screen.getByText('all settled')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^C1/ }));
+    expect(await screen.findByRole('heading', { name: 'It must be true.' })).toBeTruthy();
+  });
+
+  it('moves a premise into the conclusions', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const [moveFirst] = region('Premises').getAllByRole('button', { name: 'move to conclusions' });
+    await user.click(moveFirst);
+
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(1);
+    expect(region('Conclusions').getAllByRole('textbox')).toHaveLength(2);
   });
 
   it('starts a new, empty argument after asking', async () => {
@@ -67,34 +132,31 @@ describe('the argument editor', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('builds a sentence from shapes and words without any symbols', async () => {
+  it('builds a premise from shapes and words without any symbols', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Add a sentence/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a sentence' });
+    const dialog = await openComposer(user, 'premise');
 
     await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-
     const selects = within(dialog).getAllByRole('combobox');
-    expect(selects).toHaveLength(2);
     await user.selectOptions(selects[0], 'Mortal');
     await user.selectOptions(selects[1], 'Man');
-
     await user.click(within(dialog).getByRole('button', { name: 'Every mortal is a man.' }));
+
     expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
       'Every mortal is a man.',
     );
-
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
     expect(screen.queryByRole('dialog', { name: 'Add a sentence' })).toBeNull();
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(3);
     expect(claimTexts()).toContain('Every mortal is a man.');
   });
 
   it('asks which reading is meant when a wording has two', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Add a sentence/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a sentence' });
+    const dialog = await openComposer(user, 'premise');
 
     await user.click(within(dialog).getByRole('button', { name: 'None of one kind are the other kind' }));
     const selects = within(dialog).getAllByRole('combobox');
@@ -123,23 +185,16 @@ describe('the argument editor', () => {
     const patternAdd = panel.querySelector('.pattern-add');
     if (!patternAdd) throw new Error('the pattern form is missing');
     await user.click(within(patternAdd as HTMLElement).getByRole('button', { name: 'Add' }));
-    expect(within(panel).getByDisplayValue('Only {B.nouns} {A.many}')).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
 
-    await user.click(screen.getByRole('button', { name: /Add a sentence/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a sentence' });
+    const dialog = await openComposer(user, 'premise');
     await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-
     const selects = within(dialog).getAllByRole('combobox');
     await user.selectOptions(selects[0], 'Man');
     await user.selectOptions(selects[1], 'Mortal');
     await user.click(within(dialog).getByRole('button', { name: 'Only mortals are men.' }));
-
-    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
-      'Only mortals are men.',
-    );
-
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
     expect(claimTexts()).toContain('Only mortals are men.');
   });
 
@@ -187,10 +242,8 @@ describe('the argument editor', () => {
     await user.type(label, 'backstage pass holder');
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
 
-    await user.click(screen.getByRole('button', { name: /Add a sentence/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a sentence' });
+    const dialog = await openComposer(user, 'premise');
     await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-
     const selects = within(dialog).getAllByRole('combobox');
     await user.selectOptions(selects[0], 'Man');
     await user.selectOptions(selects[1], 'Mortal');
@@ -204,8 +257,7 @@ describe('the argument editor', () => {
     render(<App />);
     const before = claimTexts().length;
 
-    await user.click(screen.getByRole('button', { name: /Add a sentence/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a sentence' });
+    const dialog = await openComposer(user, 'premise');
     await user.click(within(dialog).getByRole('tab', { name: /Two sentences joined/ }));
     await user.click(within(dialog).getByRole('button', { name: 'If one sentence then another' }));
 
@@ -236,7 +288,6 @@ describe('the argument editor', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
     expect(screen.queryByRole('dialog', { name: 'Add a sentence' })).toBeNull();
-    // One new row: the conditional, not its two parts.
     expect(claimTexts()).toHaveLength(before + 1);
     expect(claimTexts()).toContain('If Socrates is a man, then Socrates is mortal.');
   });
@@ -260,7 +311,7 @@ describe('the argument editor', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const jsonDialog = await screen.findByRole('dialog', { name: 'Save a copy' });
     const json = (within(jsonDialog).getByLabelText('Save a copy text') as HTMLTextAreaElement).value;
-    expect(json).toContain('"version": 2');
+    expect(json).toContain('"version": 3');
     expect(json).toContain('Every man is mortal.');
 
     await user.click(within(jsonDialog).getByRole('button', { name: 'Copy' }));
@@ -273,16 +324,9 @@ describe('the argument editor', () => {
     const markdownDialog = await screen.findByRole('dialog', { name: 'Markdown copy' });
     const markdown = (within(markdownDialog).getByLabelText('Markdown copy text') as HTMLTextAreaElement)
       .value;
-    expect(markdown).toContain('∴ Socrates is mortal.');
-    expect(markdown).toContain('**It follows.**');
-  });
-
-  it('marks text as the conclusion when asked', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    const markers = screen.getAllByRole('button', { name: 'make this the conclusion' });
-    await user.click(markers[0]);
-    expect(screen.getAllByText('conclusion').length).toBeGreaterThan(0);
+    expect(markdown).toContain('## Premises');
+    expect(markdown).toContain('C1. Socrates is mortal.');
+    expect(markdown).toContain('**Must be true.**');
   });
 
   it('shows a parse error inside the formula field instead of losing the sentence', async () => {

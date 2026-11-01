@@ -15,7 +15,7 @@ wording amounts to, and every visible formula has a plain-English reading beside
 ```
 pnpm install
 pnpm dev      # http://localhost:5173
-pnpm test     # 69 tests
+pnpm test     # 81 tests
 pnpm build    # type-check and production bundle
 ```
 
@@ -25,20 +25,31 @@ formalized argument.
 
 ## A worked example
 
-1. Press **Add a sentence**, choose *About a kind of thing*, then *All of one kind are the other
-   kind*.
-2. Choose a word for each blank. If the word isn't there yet, press **+ new word** and type it:
-   *man* reads *is a man*; *beard* reads *has a beard*.
-3. Now choose how to say it — *Every man is mortal*, *All men are mortal*, and so on, each written
-   in the words you just chose — then press **Add the sentence**.
-4. Add *Socrates is a man* the same way from *About one thing*, with **+ new name** for *Socrates*.
-5. Mark *Socrates is mortal* as the conclusion.
-6. The rail says **It does not follow**, shows a situation where the premises hold and the
-   conclusion fails, and suggests *Every man is mortal*. Press **Add as a premise** and it says
-   **It follows.**
+1. Press **New** to start an empty argument (confirm if prompted).
+2. **Add a premise** → *About a kind of thing* → *All of one kind are the other kind*. Choose a
+   word for each blank; if it isn't there yet, press **+ new word** and type it: *man* reads *is a
+   man*; *beard* reads *has a beard*.
+3. Choose how to say it — *Every man is mortal*, *All men are mortal*, and so on, each written in
+   the words you just chose — then press **Add the sentence**.
+4. **Add a premise** again → *About one thing* → *One thing is a certain way*, with **+ new name**
+   for *Socrates*: *Socrates is a man*.
+5. **Add a conclusion** and build *Socrates is mortal* the same way.
+6. The rail says **It must be true**. Remove *Every man is mortal* and it says **It cannot be
+   determined**, shows one situation where the conclusion holds and one where it fails, and
+   suggests *Every man is mortal*. Press **Add as a premise** and it is settled again.
+
+Premises and conclusions are separate lists. **move to conclusions** and **move to premises** move a
+sentence across; the answer for each conclusion is shown next to it and explained in the rail.
 
 Every example in the *Examples…* menu is a starting point; the one called *Socrates, one premise
 short* is the walkthrough above with the middle step skipped.
+
+## Several conclusions
+
+Each conclusion is checked against every premise, independently. Add as many as you like; each row
+carries its own answer, the rail switches between them with the chips above the verdict, and the
+toolbar chip summarizes the document (`all settled`, `2 of 4 settled`). Contradictory premises are
+reported once, not once per conclusion.
 
 ## Compound sentences
 
@@ -90,10 +101,17 @@ Two engines answer the question, and neither is allowed to guess:
 - **Refutation** converts the premises and the denied conclusion to clause form and searches for a
   contradiction. A closed refutation is proof that no counterexample exists, of any size.
 
-A verdict of **follows** only ever comes from a closed refutation. **Does not follow** only ever
-comes from a counterexample. Everything else is reported as **undetermined**, with the bound that
-stopped it named. If the premises contradict each other, the app says so rather than claiming the
-conclusion follows from nothing.
+Each conclusion gets one of three answers, and the third is a real answer rather than a gap:
+
+- **Must be true** — the premises entail it.
+- **Must be false** — the premises entail its negation. The app checks this for you; you never write
+  the negation into the argument, and there is no situation to show because none exists.
+- **Cannot be determined** — both are possible; one situation for each is shown.
+
+A verdict of **must be true** or **must be false** only ever comes from a closed refutation.
+**Cannot be determined** only ever comes from finding both kinds of situation. If the checker runs
+out of budget on either side, the answer is **couldn't settle** with the bound named — never a
+guess. If the premises contradict each other, the app says so rather than answering anything.
 
 Hidden assumptions come from the same counterexamples. The app builds candidate premises out of the
 words already in the argument, drops the ones that would change nothing or that contradict the

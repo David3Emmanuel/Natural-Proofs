@@ -40,7 +40,15 @@ interface ClaimSpec {
   shape: ShapeId;
   patternId: string;
   fills: Record<string, string>;
-  useAsPremise?: boolean;
+}
+
+/** The example specs list premises first and the conclusion last. */
+function documentWith(title: string, claims: Claim[], conclusionId: string): ArgumentDoc {
+  return {
+    title,
+    premises: claims.filter((claim) => claim.id !== conclusionId),
+    conclusions: claims.filter((claim) => claim.id === conclusionId),
+  };
 }
 
 function claimsFrom(vocabulary: Vocabulary, specs: ClaimSpec[]): Claim[] {
@@ -64,7 +72,6 @@ function claimsFrom(vocabulary: Vocabulary, specs: ClaimSpec[]): Claim[] {
         formula: result.formula,
         source: 'built',
         sentence,
-        useAsPremise: spec.useAsPremise ?? true,
       }),
     );
   }
@@ -89,7 +96,7 @@ export const EXAMPLES: Example[] = [
         { id: 'c2', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Man' } },
         { id: 'c3', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Mortal' } },
       ]);
-      return { doc: { title: 'Socrates is mortal', claims, conclusionId: 'c3' }, vocabulary };
+      return { doc: documentWith('Socrates is mortal', claims, 'c3'), vocabulary };
     },
   },
   {
@@ -108,7 +115,7 @@ export const EXAMPLES: Example[] = [
         { id: 'c1', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Man' } },
         { id: 'c2', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Mortal' } },
       ]);
-      return { doc: { title: 'Socrates is mortal', claims, conclusionId: 'c2' }, vocabulary };
+      return { doc: documentWith('Socrates is mortal', claims, 'c2'), vocabulary };
     },
   },
   {
@@ -129,7 +136,7 @@ export const EXAMPLES: Example[] = [
         { id: 'c2', shape: 'universal', patternId: 'u.every', fills: { A: 'Man', B: 'Mortal' } },
         { id: 'c3', shape: 'universal', patternId: 'u.every', fills: { A: 'Greek', B: 'Mortal' } },
       ]);
-      return { doc: { title: 'Greeks, men and mortals', claims, conclusionId: 'c3' }, vocabulary };
+      return { doc: documentWith('Greeks, men and mortals', claims, 'c3'), vocabulary };
     },
   },
   {
@@ -164,7 +171,7 @@ export const EXAMPLES: Example[] = [
           fills: { C: 'eveningStar', A: 'Bright' },
         },
       ]);
-      return { doc: { title: 'The morning star', claims, conclusionId: 'c3' }, vocabulary };
+      return { doc: documentWith('The morning star', claims, 'c3'), vocabulary };
     },
   },
 ];

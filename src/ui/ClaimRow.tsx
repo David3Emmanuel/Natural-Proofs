@@ -1,28 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Claim } from '../state/argument';
+import type { Claim, ClaimListId } from '../state/argument';
 import type { Pattern } from '../surface/patterns';
 import type { Vocabulary } from '../types';
+import type { ConclusionStatus } from '../logic/entailment';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { formulaText } from '../state/vocabulary';
 import { realizeSentence } from '../surface/realize';
+import { StatusBadge } from './StatusBadge';
 
 interface ClaimRowProps {
   claim: Claim;
-  index: number;
-  isConclusion: boolean;
+  /** "1", "2", … for premises; "C1", "C2", … for conclusions. */
+  label: string;
+  role: ClaimListId;
   showFormulas: boolean;
   reading?: string;
-  duplicateWith: number[];
+  /** Labels of other sentences that say the same thing. */
+  duplicateWith: string[];
   wordingOptions: Pattern[];
   vocabulary: Vocabulary;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  badge?: ConclusionStatus;
+  focused?: boolean;
   onUpdate(patch: Partial<Claim>): void;
   onRemove(): void;
-  onSetConclusion(): void;
   onMove(direction: -1 | 1): void;
   onChangeWording(pattern: Pattern): void;
+  onTransfer(): void;
+  onDetails?: () => void;
 }
 
 function normalize(text: string): string {
@@ -35,8 +42,8 @@ function normalize(text: string): string {
 
 export function ClaimRow({
   claim,
-  index,
-  isConclusion,
+  label,
+  role,
   showFormulas,
   reading,
   duplicateWith,
@@ -44,11 +51,14 @@ export function ClaimRow({
   vocabulary,
   canMoveUp,
   canMoveDown,
+  badge,
+  focused,
   onUpdate,
   onRemove,
-  onSetConclusion,
   onMove,
   onChangeWording,
+  onTransfer,
+  onDetails,
 }: ClaimRowProps) {
   const [editingFormula, setEditingFormula] = useState(false);
   const [draft, setDraft] = useState(claim.raw ?? (claim.formula ? pretty(claim.formula, { ascii: true }) : ''));
@@ -109,21 +119,27 @@ export function ClaimRow({
     : [];
 
   const showReading = Boolean(reading) && normalize(reading!) !== normalize(claim.text);
+  const kindWord = role === 'premises' ? 'premise' : 'conclusion';
 
   return (
-    <li className={`claim ${isConclusion ? 'claim--conclusion' : ''}`}>
-      <div className="claim__marker" aria-hidden={!isConclusion}>
-        {isConclusion ? '⊢' : index + 1}
-        {isConclusion && <span className="visually-hidden">conclusion</span>}
+    <li className={`claim claim--${role} ${focused ? 'claim--focused' : ''}`}>
+      <div className="claim__marker" aria-hidden>
+        {label}
       </div>
 
       <div className="claim__body">
+        {badge && (
+          <p className="claim__badge-row">
+            <StatusBadge status={badge} />
+          </p>
+        )}
+
         <textarea
           className="claim__text"
           value={claim.text}
           rows={Math.max(1, Math.ceil((claim.text.length + 1) / 52))}
           onChange={(event) => onUpdate({ text: event.target.value })}
-          aria-label={`The sentence for ${isConclusion ? 'the conclusion' : `premise ${index + 1}`}`}
+          aria-label={`The sentence for ${kindWord} ${label}`}
           placeholder="Say it in your own words"
         />
 
@@ -143,9 +159,7 @@ export function ClaimRow({
         {claim.issue && <p className="error error--small">{claim.issue}</p>}
 
         {duplicateWith.length > 0 && (
-          <p className="note">
-            This says the same thing as {duplicateWith.map((n) => `sentence ${n}`).join(' and ')}.
-          </p>
+          <p className="note">This says the same thing as {duplicateWith.join(' and ')}.</p>
         )}
 
         {editingFormula && (
@@ -174,21 +188,14 @@ export function ClaimRow({
         )}
 
         <div className="claim__actions">
-          {!isConclusion && (
-            <button type="button" className="link" onClick={onSetConclusion}>
-              make this the conclusion
+          {role === 'conclusions' && onDetails && (
+            <button type="button" className="link" onClick={onDetails}>
+              details
             </button>
           )}
-          {!isConclusion && (
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={claim.useAsPremise}
-                onChange={(event) => onUpdate({ useAsPremise: event.target.checked })}
-              />
-              use as a premise
-            </label>
-          )}
+          <button type="button" className="link" onClick={onTransfer}>
+            {role === 'premises' ? 'move to conclusions' : 'move to premises'}
+          </button>
           {!editingFormula && (
             <button type="button" className="link" onClick={openFormula}>
               formula

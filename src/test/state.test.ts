@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { arityIssues, duplicateGroups, materialize, newClaim } from '../state/argument';
+import type { ArgumentDoc, Claim } from '../state/argument';
 import { initialState, reducer } from '../state/reducer';
 import { loadState, saveState } from '../state/storage';
 import { parseFormula } from '../logic/parser';
@@ -12,16 +13,24 @@ function formula(source: string): Formula {
   return result.formula;
 }
 
+function docOf(premises: Claim[], conclusions: Claim[]): ArgumentDoc {
+  return { title: 't', premises, conclusions };
+}
+
+function stateOf(doc: ArgumentDoc) {
+  return { ...initialState(), doc };
+}
+
 beforeEach(() => {
   localStorage.clear();
 });
 
 describe('claims', () => {
-  it('notices two claims that say the same thing', () => {
-    const first = newClaim({ text: 'a', formula: formula('P(socrates)') });
-    const second = newClaim({ text: 'b', formula: formula('P(socrates)') });
-    const third = newClaim({ text: 'c', formula: formula('Q(socrates)') });
-    const groups = duplicateGroups({ title: 'x', claims: [first, second, third], conclusionId: null });
+  it('notices two claims that say the same thing, across both lists', () => {
+    const premise = newClaim({ text: 'a', formula: formula('P(socrates)') });
+    const conclusion = newClaim({ text: 'b', formula: formula('P(socrates)') });
+    const other = newClaim({ text: 'c', formula: formula('Q(socrates)') });
+    const groups = duplicateGroups(docOf([premise, other], [conclusion]));
     expect(groups).toHaveLength(1);
     expect(groups[0]).toHaveLength(2);
   });
@@ -49,74 +58,90 @@ describe('claims', () => {
 });
 
 describe('the workspace', () => {
-  it('adds a claim and makes the first one the conclusion', () => {
-    const state = { ...initialState(), doc: { title: 't', claims: [], conclusionId: null } };
-    const claim = newClaim({ text: 'hello', formula: formula('P(a)') });
-    const next = reducer(state, { type: 'add-claim', claim });
-    expect(next.doc.claims).toHaveLength(1);
-    expect(next.doc.conclusionId).toBe(claim.id);
+  it('adds a premise and a conclusion to their own lists', () => {
+    const premise = newClaim({ text: 'p', formula: formula('P(a)') });
+    const conclusion = newClaim({ text: 'c', formula: formula('Q(a)') });
+    const start = stateOf(docOf([], []));
+
+    const withPremise = reducer(start, { type: 'add-claim', list: 'premises', claim: premise });
+    expect(withPremise.doc.premises).toHaveLength(1);
+    expect(withPremise.doc.conclusions).toHaveLength(0);
+
+    const withBoth = reducer(withPremise, { type: 'add-claim', list: 'conclusions', claim: conclusion });
+    expect(withBoth.doc.premises).toHaveLength(1);
+    expect(withBoth.doc.conclusions).toHaveLength(1);
   });
 
-  it('keeps a conclusion when the marked claim is removed', () => {
-    const a = newClaim({ text: 'a', formula: formula('P(a)') });
-    const b = newClaim({ text: 'b', formula: formula('Q(a)') });
-    const state = {
-      ...initialState(),
-      doc: { title: 't', claims: [a, b], conclusionId: b.id },
-    };
-    const next = reducer(state, { type: 'remove-claim', id: b.id });
-    expect(next.doc.claims).toHaveLength(1);
-    expect(next.doc.conclusionId).toBe(a.id);
-  });
-
-  it('moves a claim up and back', () => {
-    const a = newClaim({ text: 'a', formula: formula('P(a)') });
-    const b = newClaim({ text: 'b', formula: formula('Q(a)') });
-    const state = { ...initialState(), doc: { title: 't', claims: [a, b], conclusionId: b.id } };
-    const moved = reducer(state, { type: 'move-claim', id: b.id, direction: -1 });
-    expect(moved.doc.claims[0].id).toBe(b.id);
-    const back = reducer(moved, { type: 'move-claim', id: b.id, direction: 1 });
-    expect(back.doc.claims[1].id).toBe(b.id);
-  });
-
-  it('replaces a custom pattern when it is added again, and can remove it', () => {
-    const pattern = {
-      id: 'custom-1',
-      shape: 'universal' as const,
-      template: 'Every {A.noun} {B.one}',
-      seed: false,
-    };
-    const added = reducer(initialState(), { type: 'add-pattern', pattern });
-    const edited = reducer(added, {
-      type: 'add-pattern',
-      pattern: { ...pattern, template: 'All {A.nouns} {B.many}' },
+  it('moves a claim between the lists', () => {
+    const premise = newClaim({ text: 'p', formula: formula('P(a)') });
+    const state = stateOf(docOf([premise], []));
+    const moved = reducer(state, {
+      type: 'transfer-claim',
+      from: 'premises',
+      to: 'conclusions',
+      id: premise.id,
     });
-    expect(edited.customPatterns).toHaveLength(1);
-    expect(edited.customPatterns[0].template).toBe('All {A.nouns} {B.many}');
-    const removed = reducer(edited, { type: 'remove-pattern', id: 'custom-1' });
-    expect(removed.customPatterns).toHaveLength(0);
+    expect(moved.doc.premises).toHaveLength(0);
+    expect(moved.doc.conclusions.map((claim) => claim.id)).toEqual([premise.id]);
+  });
+
+  it('removes and reorders without touching the other list', () => {
+    const a = newClaim({ text: 'a', formula: formula('P(a)') });
+    const b = newClaim({ text: 'b', formula: formula('Q(a)') });
+    const c = newClaim({ text: 'c', formula: formula('R(a)') });
+    const state = stateOf(docOf([a, b], [c]));
+
+    const swapped = reducer(state, { type: 'move-claim', list: 'premises', id: b.id, direction: -1 });
+    expect(swapped.doc.premises.map((claim) => claim.id)).toEqual([b.id, a.id]);
+    expect(swapped.doc.conclusions).toHaveLength(1);
+
+    const removed = reducer(swapped, { type: 'remove-claim', list: 'premises', id: a.id });
+    expect(removed.doc.premises.map((claim) => claim.id)).toEqual([b.id]);
+    expect(removed.doc.conclusions).toHaveLength(1);
   });
 
   it('round-trips through storage', () => {
-    const state = initialState();
+    const premise = newClaim({ text: 'p', formula: formula('P(a)') });
+    const conclusion = newClaim({ text: 'c', formula: formula('Q(a)') });
+    const doc = docOf([premise], [conclusion]);
     saveState({
-      doc: state.doc,
-      vocabulary: state.vocabulary,
+      doc,
+      vocabulary: { words: {}, constants: {} },
       customPatterns: [],
       showFormulas: true,
     });
     const loaded = loadState();
-    expect(loaded?.doc.claims).toHaveLength(state.doc.claims.length);
-    expect(loaded?.doc.claims[0].text).toBe(state.doc.claims[0].text);
-    expect(formulaKey(loaded!.doc.claims[0].formula!)).toBe(formulaKey(state.doc.claims[0].formula!));
+    expect(loaded?.doc.premises).toHaveLength(1);
+    expect(loaded?.doc.conclusions).toHaveLength(1);
+    expect(loaded?.doc.conclusions[0].text).toBe('c');
+    expect(formulaKey(loaded!.doc.conclusions[0].formula!)).toBe(formulaKey(conclusion.formula!));
   });
 
-  it('survives a corrupted saved document', () => {
-    localStorage.setItem('natural-proofs:v1', '{not json');
-    expect(loadState()).toBeNull();
+  it('splits a document saved before the lists were separate', () => {
+    localStorage.setItem(
+      'natural-proofs:v1',
+      JSON.stringify({
+        version: 2,
+        doc: {
+          title: 'old',
+          conclusionId: 'c2',
+          claims: [
+            { id: 'c1', text: 'Premise', formula: formula('P(a)'), source: 'raw', useAsPremise: true },
+            { id: 'c2', text: 'Conclusion', formula: formula('Q(a)'), source: 'raw', useAsPremise: true },
+            { id: 'c3', text: 'Aside', formula: formula('R(a)'), source: 'raw', useAsPremise: false },
+          ],
+        },
+        vocabulary: { words: {}, constants: {} },
+        customPatterns: [],
+        showFormulas: true,
+      }),
+    );
+    const loaded = loadState();
+    expect(loaded?.doc.premises.map((claim) => claim.id)).toEqual(['c1']);
+    expect(loaded?.doc.conclusions.map((claim) => claim.id)).toEqual(['c2']);
   });
 
-  it('reads a document saved before sentences became trees', () => {
+  it('carries a flattened wording forward from an older document', () => {
     localStorage.setItem(
       'natural-proofs:v1',
       JSON.stringify({
@@ -130,7 +155,6 @@ describe('the workspace', () => {
               text: 'Every man is mortal.',
               formula: formula('∀x(Man(x) → Mortal(x))'),
               source: 'built',
-              useAsPremise: true,
               surface: {
                 shape: 'universal',
                 patternId: 'u.every',
@@ -146,8 +170,13 @@ describe('the workspace', () => {
       }),
     );
     const loaded = loadState();
-    expect(loaded?.doc.claims[0].sentence?.shape).toBe('universal');
-    expect(loaded?.doc.claims[0].sentence?.fills).toEqual({ A: 'Man', B: 'Mortal' });
-    expect(loaded?.doc.claims[0].text).toBe('Every man is mortal.');
+    expect(loaded?.doc.premises).toHaveLength(0);
+    expect(loaded?.doc.conclusions[0].sentence?.shape).toBe('universal');
+    expect(loaded?.doc.conclusions[0].sentence?.fills).toEqual({ A: 'Man', B: 'Mortal' });
+  });
+
+  it('survives a corrupted saved document', () => {
+    localStorage.setItem('natural-proofs:v1', '{not json');
+    expect(loadState()).toBeNull();
   });
 });

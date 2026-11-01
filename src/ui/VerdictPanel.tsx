@@ -1,88 +1,79 @@
-import type { Analysis } from '../state/analysis';
+import type { ConclusionCheck } from '../logic/entailment';
 
 interface VerdictPanelProps {
-  analysis: Analysis;
-  onCheck(): void;
+  check: ConclusionCheck;
+  label: string;
 }
 
-export function VerdictPanel({ analysis, onCheck }: VerdictPanelProps) {
-  const { verdict, issues } = analysis;
-
-  if (issues.length > 0 && !verdict) {
-    return (
-      <section className="verdict verdict--idle" aria-live="polite">
-        <p className="verdict__eyebrow">Before checking</p>
-        <h2 className="verdict__title">Not ready yet</h2>
-        <ul className="verdict__issues">
-          {issues.map((issue) => (
-            <li key={issue}>{issue}</li>
-          ))}
-        </ul>
-        <button type="button" className="button button--ghost" onClick={onCheck}>
-          Check again
-        </button>
-      </section>
-    );
-  }
-
-  if (!verdict) {
-    return (
-      <section className="verdict verdict--idle" aria-live="polite">
-        <p className="verdict__eyebrow">Ready</p>
-        <h2 className="verdict__title">Nothing checked yet</h2>
-        <button type="button" className="button" onClick={onCheck}>
-          Check the argument
-        </button>
-      </section>
-    );
-  }
-
-  if (verdict.status === 'valid') {
+/** The answer for one conclusion, in three-way terms rather than valid/invalid. */
+export function VerdictPanel({ check, label }: VerdictPanelProps) {
+  if (check.status === 'must-be-true') {
     return (
       <section className="verdict verdict--valid" aria-live="polite">
-        <p className="verdict__eyebrow">Every situation checked</p>
-        <h2 className="verdict__title">It follows.</h2>
+        <p className="verdict__eyebrow">{label}</p>
+        <h2 className="verdict__title">It must be true.</h2>
         <p className="verdict__body">
-          There is no way for the premises to be true and the conclusion false. The checker closed a
-          proof rather than failing to find a counterexample.
+          In every situation where the premises hold, this is true. The checker closed a refutation of
+          its denial rather than failing to find a counterexample.
         </p>
       </section>
     );
   }
 
-  if (verdict.status === 'invalid') {
+  if (check.status === 'must-be-false') {
     return (
-      <section className="verdict verdict--invalid" aria-live="polite">
-        <p className="verdict__eyebrow">A counterexample exists</p>
-        <h2 className="verdict__title">It does not follow.</h2>
+      <section className="verdict verdict--false" aria-live="polite">
+        <p className="verdict__eyebrow">{label}</p>
+        <h2 className="verdict__title">It must be false.</h2>
         <p className="verdict__body">
-          Every premise can be true while the conclusion is false. Here is a situation where that
-          happens.
+          In every situation where the premises hold, this is false. The checker proved the negation,
+          so there is no counterexample to show.
         </p>
       </section>
     );
   }
 
-  if (verdict.status === 'inconsistent') {
+  if (check.status === 'undetermined') {
+    return (
+      <section className="verdict verdict--undetermined" aria-live="polite">
+        <p className="verdict__eyebrow">{label}</p>
+        <h2 className="verdict__title">It cannot be determined.</h2>
+        <p className="verdict__body">
+          The premises allow this to be true and allow it to be false. Both situations are shown
+          below.
+        </p>
+      </section>
+    );
+  }
+
+  if (check.status === 'inconsistent') {
     return (
       <section className="verdict verdict--warn" aria-live="polite">
-        <p className="verdict__eyebrow">The premises rule everything out</p>
+        <p className="verdict__eyebrow">{label}</p>
         <h2 className="verdict__title">These premises can't all be true.</h2>
         <p className="verdict__body">
-          When the premises contradict each other, anything at all would count as following, so the
-          check says nothing useful about your argument. Fix the premises first.
+          When the premises contradict each other, anything at all would follow, so no answer about
+          this sentence would mean anything. Fix the premises first.
         </p>
       </section>
     );
   }
+
+  const unknown =
+    check.positive.status === 'unknown'
+      ? check.positive
+      : check.negative?.status === 'unknown'
+        ? check.negative
+        : null;
 
   return (
     <section className="verdict verdict--unknown" aria-live="polite">
-      <p className="verdict__eyebrow">Undetermined</p>
+      <p className="verdict__eyebrow">{label}</p>
       <h2 className="verdict__title">I couldn't settle this one.</h2>
       <p className="verdict__body">
-        No counterexample turned up among situations of up to {verdict.maxObjects} things, but the
-        proof search ran out of budget before finishing ({verdict.reason === 'budget' ? 'step budget' : 'search finished without a proof'}). Treat this as unknown, not as valid.
+        {unknown
+          ? `The checker stopped at situations of up to ${unknown.maxObjects} things (${unknown.reason === 'budget' ? 'step budget' : 'no countermodel found'}), so this is unknown, not an answer.`
+          : 'The checker stopped before it could decide this one.'}
       </p>
     </section>
   );
