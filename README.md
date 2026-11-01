@@ -136,7 +136,9 @@ premises, and keeps only the candidates that close the argument when added. Each
 therefore checked, not merely plausible. A candidate that only mentions the named individuals is
 offered after a general statement, not before it. When the conclusion is about a defined term, the
 definition's criteria are candidates too — *a person is depressed exactly when they are sad and lose
-interest* turns "David is depressed" into "David is sad and does not have interest".
+interest* turns "David is depressed" into "David is sad and does not have interest". A criterion the
+premises already give is left out, so the suggestion is the remainder, not a conjunction repeating a
+premise.
 
 ## Keyboard
 

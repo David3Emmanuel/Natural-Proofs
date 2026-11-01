@@ -369,6 +369,25 @@ describe('hidden assumptions', () => {
     expect(keys).toContain(formulaKey(formula('sad(david) ∧ ¬interest(david)')));
   });
 
+  it('does not repeat a criterion that is already a premise', () => {
+    const definition = formula('∀x(depressed(x) ↔ (sad(x) ∧ ¬interest(x)))');
+    const conclusion = formula('depressed(david)');
+    const premises = [definition, formula('¬interest(david)')];
+    const verdict = checkConclusion(premises, conclusion);
+    if (verdict.positive.status !== 'invalid') throw new Error('expected countermodels');
+
+    const result = suggestAssumptions(
+      premises,
+      conclusion,
+      verdict.positive.models,
+      collectSignature([...premises, conclusion]),
+      { maxChecks: 200 },
+    );
+    const keys = result.singles.map((suggestion) => formulaKey(suggestion.formula));
+    expect(keys).toContain(formulaKey(formula('sad(david)')));
+    expect(keys).not.toContain(formulaKey(formula('sad(david) ∧ ¬interest(david)')));
+  });
+
   it('finds different situations, not one per size', () => {
     const definition = formula('∀x(depressed(x) ↔ (sad(x) ∧ ¬interest(x)))');
     const verdict = checkConclusion([definition], formula('depressed(david)'));

@@ -187,21 +187,36 @@ function emptiedKind(
   return null;
 }
 
+function flattenAnd(f: Formula): Formula[] {
+  return f.kind === 'and' ? [...flattenAnd(f.l), ...flattenAnd(f.r)] : [f];
+}
+
 /**
  * The criteria of a defined term are the premises its use is missing.
  *
  * A definition `∀x(P(x) ↔ φ(x))` licenses replacing P(c) with φ(c); when the
- * conclusion is about c, φ(c) is the natural suppressed premise. These are
- * added as candidates and still verified like any other.
+ * conclusion is about c, φ(c) is the natural suppressed premise. Criteria the
+ * premises already give are dropped, so the suggestion is what is actually
+ * missing rather than a conjunction repeating a premise.
  */
-function definitionExpansions(premises: Formula[], consts: string[]): Formula[] {
+function definitionExpansions(
+  premises: Formula[],
+  consts: string[],
+  opts: CheckOptions,
+): Formula[] {
   const out: Formula[] = [];
   for (const premise of premises) {
     if (premise.kind !== 'all' || premise.f.kind !== 'iff') continue;
     for (const name of consts) {
       const term = C(name);
-      out.push(substitute(premise.f.l, premise.v, term));
-      out.push(substitute(premise.f.r, premise.v, term));
+      for (const side of [premise.f.l, premise.f.r]) {
+        const instance = substitute(side, premise.v, term);
+        const parts = flattenAnd(instance).filter(
+          (part) => checkArgument(premises, part, opts).status !== 'valid',
+        );
+        if (parts.length === 0) continue;
+        out.push(parts.reduce((left, right) => And(left, right)));
+      }
     }
   }
   return out;
@@ -233,7 +248,7 @@ export function suggestAssumptions(
 
   const candidates = generateCandidates(signature, maxCandidates);
   // Definitions contribute criteria the vocabulary alone would not rank.
-  const expanded = definitionExpansions(premises, [...signature.consts]);
+  const expanded = definitionExpansions(premises, [...signature.consts], opts);
   if (expanded.length > 0) {
     const seen = new Set(candidates.map((candidate) => formulaKey(candidate)));
     for (const candidate of expanded) {
