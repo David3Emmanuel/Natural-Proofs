@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { Formula } from './logic/ast';
+import { describeSentence } from './logic/describe';
 import type { Pattern } from './surface/patterns';
+import { matchSurface } from './surface/match';
 import { ClaimList } from './ui/ClaimList';
 import { Toolbar } from './ui/Toolbar';
 import { VerdictPanel } from './ui/VerdictPanel';
+import { CountermodelView } from './ui/CountermodelView';
+import { AssumptionCards } from './ui/AssumptionCards';
 import { Legend } from './ui/Legend';
 import { analyze } from './state/analysis';
-import { materialize } from './state/argument';
+import { materialize, newClaim } from './state/argument';
+import type { Claim } from './state/argument';
 import { initialState, reducer } from './state/reducer';
 import { saveState } from './state/storage';
 import { SEED_PATTERNS } from './surface/patterns';
-import { formulaText } from './state/vocabulary';
+import { formulaText, phraseBook } from './state/vocabulary';
 
 function download(filename: string, text: string, type: string): void {
   const blob = new Blob([text], { type });
@@ -92,6 +98,46 @@ export default function App() {
     });
   };
 
+  const claimForFormula = (formula: Formula): Claim => {
+    const matched = matchSurface(formula, state.vocabulary);
+    if (matched) {
+      const sentence = {
+        shape: matched.shape,
+        patternId: matched.pattern.id,
+        template: matched.pattern.template,
+        negated: matched.pattern.negated,
+        fills: matched.fills,
+      };
+      const result = materialize(sentence, state.vocabulary);
+      if ('formula' in result) {
+        return newClaim({
+          text: result.text,
+          formula: result.formula,
+          source: 'built',
+          sentence,
+        });
+      }
+    }
+    return newClaim({
+      text: describeSentence(formula, phraseBook(state.vocabulary)),
+      formula,
+      source: 'raw',
+    });
+  };
+
+  const addSuggestion = (formula: Formula): void => {
+    dispatch({ type: 'add-claim', claim: claimForFormula(formula) });
+    setChecked(true);
+  };
+
+  const addSuggestionPair = (first: Formula, second: Formula): void => {
+    dispatch({
+      type: 'add-claims',
+      claims: [claimForFormula(first), claimForFormula(second)],
+    });
+    setChecked(true);
+  };
+
   const exportJson = (): void => {
     download(
       `${safeName(state.doc.title)}.json`,
@@ -151,6 +197,7 @@ export default function App() {
       : analysis.verdict.status;
 
   const verdict = analysis.verdict;
+  const showModels = verdict?.status === 'invalid';
 
   return (
     <div className="app">
@@ -190,6 +237,25 @@ export default function App() {
 
         <aside className="rail" aria-label="What the checker found" ref={railRef} tabIndex={-1}>
           <VerdictPanel analysis={analysis} onCheck={check} />
+          {showModels && verdict && verdict.status === 'invalid' && (
+            <CountermodelView
+              models={verdict.models}
+              vocabulary={state.vocabulary}
+              claims={state.doc.claims}
+              conclusionId={state.doc.conclusionId}
+            />
+          )}
+          {analysis.assumptions &&
+            (analysis.assumptions.singles.length > 0 ||
+              analysis.assumptions.pairs.length > 0 ||
+              analysis.assumptions.contradictions.length > 0) && (
+              <AssumptionCards
+                assumptions={analysis.assumptions}
+                vocabulary={state.vocabulary}
+                onAdd={addSuggestion}
+                onAddBoth={addSuggestionPair}
+              />
+            )}
           <Legend />
           {checked && verdict && (
             <p className="visually-hidden" role="status">
