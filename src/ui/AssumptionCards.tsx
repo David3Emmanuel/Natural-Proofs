@@ -14,7 +14,7 @@ interface AssumptionCardsProps {
 
 export function AssumptionCards({ assumptions, vocabulary, onAdd, onAddBoth }: AssumptionCardsProps) {
   const book = phraseBook(vocabulary);
-  const { singles, pairs, contradictions, hollow } = assumptions;
+  const { singles, pairs, hollow } = assumptions;
   const hasSuggestions = singles.length > 0 || pairs.length > 0;
 
   return (
@@ -86,17 +86,6 @@ export function AssumptionCards({ assumptions, vocabulary, onAdd, onAddBoth }: A
             may need a premise outside the words it uses, or the conclusion may need restating.
           </p>
         </>
-      )}
-
-      {contradictions.length > 0 && (
-        <div className="assumption__contradictions">
-          <h3>These would contradict your premises</h3>
-          <ul>
-            {contradictions.map((formula) => (
-              <li key={pretty(formula)}>{describeSentence(formula, book)}</li>
-            ))}
-          </ul>
-        </div>
       )}
 
       {hollow.length > 0 && (

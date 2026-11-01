@@ -47,8 +47,6 @@ export interface HollowRepair {
 export interface AbductionResult {
   singles: Suggestion[];
   pairs: Suggestion[][];
-  /** Candidate premises that would make the premises inconsistent. */
-  contradictions: Formula[];
   /** Repairs shown apart because the conclusion is true of nothing under them. */
   hollow: HollowRepair[];
   exhausted: boolean;
@@ -239,7 +237,7 @@ export function suggestAssumptions(
   const maxPairs = opts.maxPairs ?? 6;
 
   if (models.length === 0) {
-    return { singles: [], pairs: [], contradictions: [], hollow: [], exhausted: false, checked: 0 };
+    return { singles: [], pairs: [], hollow: [], exhausted: false, checked: 0 };
   }
 
   const conclusionKey = formulaKey(conclusion);
@@ -278,7 +276,6 @@ export function suggestAssumptions(
   });
 
   const singles: Suggestion[] = [];
-  const contradictions: Formula[] = [];
   const nearMisses: Suggestion[] = [];
   const hollow: HollowRepair[] = [];
   let checked = 0;
@@ -319,8 +316,6 @@ export function suggestAssumptions(
           (candidate.relevant ? 3 : 0) +
           kindBonus(kind),
       });
-    } else if (verdict.status === 'inconsistent') {
-      contradictions.push(candidate.formula);
     } else if (verdict.status === 'invalid') {
       const kind = kindOf(candidate.formula);
       nearMisses.push({
@@ -368,7 +363,6 @@ export function suggestAssumptions(
   return {
     singles: shown.slice(0, 6),
     pairs: pairs.slice(0, 3),
-    contradictions: contradictions.slice(0, 4),
     hollow: hollow.slice(0, 6),
     exhausted,
     checked,

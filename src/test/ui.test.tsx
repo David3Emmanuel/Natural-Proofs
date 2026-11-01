@@ -448,7 +448,6 @@ describe('the assumptions panel', () => {
         assumptions={{
           singles: [],
           pairs: [],
-          contradictions: [formula('∃x(Monarchic(x) ∧ Republican(x))')],
           hollow: [
             { formulas: [formula('∀x(Monarchic(x) → Republican(x))')], empties: 'Monarchic' },
           ],
@@ -464,7 +463,6 @@ describe('the assumptions panel', () => {
     expect(screen.getByText('No missing premise found')).toBeTruthy();
     expect(screen.getByText(/Each one really does make the conclusion follow/)).toBeTruthy();
     expect(screen.getByText(/would leave no monarchies/)).toBeTruthy();
-    expect(screen.getByText('These would contradict your premises')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add as a premise' })).toBeNull();
   });
 });

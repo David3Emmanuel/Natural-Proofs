@@ -348,7 +348,6 @@ describe('hidden assumptions', () => {
         (repair) => repair.empties === 'Monarchic' || repair.empties === 'Republican',
       ),
     ).toBe(true);
-    expect(result.contradictions.length).toBeGreaterThan(0);
   });
 
   it('suggests the criteria of a defined term', () => {

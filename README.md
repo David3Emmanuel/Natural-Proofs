@@ -134,14 +134,13 @@ out of budget on either side, the answer is **couldn't settle** with the bound n
 guess. If the premises contradict each other, the app says so rather than answering anything.
 
 Hidden assumptions come from the same counterexamples. The app builds candidate premises out of the
-words already in the argument, drops the ones that would change nothing or that contradict the
-premises, and keeps only the candidates that close the argument when added. Each suggestion is
-therefore checked, not merely plausible. A candidate that only mentions the named individuals is
-offered after a general statement, not before it. When the conclusion is about a defined term, the
-definition's criteria are candidates too — *a person is depressed exactly when they are sad and lose
-interest* turns "David is depressed" into "David is sad and does not have interest". A criterion the
-premises already give is left out, so the suggestion is the remainder, not a conjunction repeating a
-premise.
+words already in the argument, drops the ones that would change nothing, and keeps only the
+candidates that close the argument when added. Each suggestion is therefore checked, not merely
+plausible. A candidate that only mentions the named individuals is offered after a general
+statement, not before it. When the conclusion is about a defined term, the definition's criteria are
+candidates too — *a person is depressed exactly when they are sad and lose interest* turns "David is
+depressed" into "David is sad and does not have interest". A criterion the premises already give is
+left out, so the suggestion is the remainder, not a conjunction repeating a premise.
 
 ## Keyboard
 
