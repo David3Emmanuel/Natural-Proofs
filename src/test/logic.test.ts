@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Formula } from '../logic/ast';
-import { Not, collectSignature, formulaKey } from '../logic/ast';
+import { Not, collectSignature, formulaKey, isClosed } from '../logic/ast';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { findSituation } from '../logic/search';
 import { evaluate, isCountermodel } from '../logic/eval';
 import { checkArgument, checkConclusion } from '../logic/entailment';
-import { suggestAssumptions } from '../logic/abduction';
+import { generateCandidates, suggestAssumptions } from '../logic/abduction';
 import { describeSentence } from '../logic/describe';
 import { SHAPES, fillsFrom } from '../logic/shapes';
 import type { PhraseBook, Vocabulary, Word } from '../types';
@@ -310,6 +310,16 @@ describe('hidden assumptions', () => {
       formulaKey(formula('∀x((Automatable(x) ∧ TakesYears(x)) → ¬Worth(x))')),
     ];
     expect(keys.some((key) => wanted.includes(key))).toBe(true);
+  });
+
+  it('builds every candidate as a closed sentence', () => {
+    const signature = collectSignature([formula('Man(socrates)'), formula('Mortal(socrates)')]);
+    const candidates = generateCandidates(signature);
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every((candidate) => isClosed(candidate))).toBe(true);
+    const keys = candidates.map(formulaKey);
+    expect(keys).toContain(formulaKey(formula('∃x Mortal(x)')));
+    expect(keys).not.toContain(formulaKey(formula('∀x Mortal(x)')));
   });
 
   it('reports nothing when the argument already follows', () => {

@@ -49,8 +49,11 @@ export function generateCandidates(signature: Signature, maxCandidates = 400): F
   };
 
   for (const pred of unary) {
-    push(Atom(pred, [X]));
-    push(Not(Atom(pred, [X])));
+    // Candidates must be closed sentences. A bare "everything is P" or
+    // "nothing is P" is closed, but it is almost never the premise an argument
+    // leaves unsaid, and it makes hollow suggestions ("Everything is Greek").
+    // Only the existential is offered here; restricted claims come from the
+    // implication families below.
     push(Exists('x', Atom(pred, [X])));
     for (const other of unary) {
       if (other === pred) continue;
