@@ -3,12 +3,16 @@ import type { Formula } from './logic/ast';
 import { describeSentence } from './logic/describe';
 import type { Pattern } from './surface/patterns';
 import { matchSurface } from './surface/match';
+import type { AddPayload } from './ui/Composer';
+import { Composer } from './ui/Composer';
 import { ClaimList } from './ui/ClaimList';
 import { Toolbar } from './ui/Toolbar';
 import { VerdictPanel } from './ui/VerdictPanel';
 import { CountermodelView } from './ui/CountermodelView';
 import { AssumptionCards } from './ui/AssumptionCards';
 import { Legend } from './ui/Legend';
+import { HelpDrawer } from './ui/HelpDrawer';
+import { VocabularyPanel } from './ui/VocabularyPanel';
 import { analyze } from './state/analysis';
 import { materialize, newClaim } from './state/argument';
 import type { Claim } from './state/argument';
@@ -16,6 +20,8 @@ import { initialState, reducer } from './state/reducer';
 import { saveState } from './state/storage';
 import { SEED_PATTERNS } from './surface/patterns';
 import { formulaText, phraseBook } from './state/vocabulary';
+
+type Overlay = 'none' | 'composer' | 'words' | 'help';
 
 function download(filename: string, text: string, type: string): void {
   const blob = new Blob([text], { type });
@@ -38,6 +44,7 @@ function safeName(title: string): string {
 export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
   const [analysisInput, setAnalysisInput] = useState(state);
+  const [overlay, setOverlay] = useState<Overlay>('none');
   const [checked, setChecked] = useState(false);
   const railRef = useRef<HTMLElement>(null);
 
@@ -70,6 +77,7 @@ export default function App() {
         event.preventDefault();
         check();
       }
+      if (event.key === 'Escape') setOverlay('none');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -78,6 +86,13 @@ export default function App() {
   const check = (): void => {
     setChecked(true);
     railRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const addPayload = (payload: AddPayload): void => {
+    for (const word of payload.newWords) dispatch({ type: 'upsert-word', word });
+    for (const thing of payload.newThings) dispatch({ type: 'upsert-thing', thing });
+    dispatch({ type: 'add-claim', claim: payload.claim });
+    setOverlay('none');
   };
 
   const changeWording = (id: string, pattern: Pattern): void => {
@@ -163,6 +178,16 @@ export default function App() {
       lines.push(`${marker} ${claim.text}`);
       if (claim.formula) lines.push('', `   \`${formulaText(claim.formula, state.vocabulary)}\``, '');
     });
+    const verdict = analysis.verdict;
+    if (verdict) {
+      const words = {
+        valid: 'It follows.',
+        invalid: 'It does not follow.',
+        inconsistent: 'The premises cannot all be true.',
+        unknown: 'The checker could not settle it.',
+      } as const;
+      lines.push('', `**${words[verdict.status]}**`);
+    }
     download(`${safeName(state.doc.title)}.md`, lines.join('\n'), 'text/markdown');
   };
 
@@ -170,7 +195,7 @@ export default function App() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as {
-        doc?: { claims?: unknown };
+        doc?: { claims?: unknown; title?: unknown; conclusionId?: unknown };
         vocabulary?: { words?: unknown; constants?: unknown };
         customPatterns?: unknown;
         showFormulas?: unknown;
@@ -208,8 +233,8 @@ export default function App() {
         onTitle={(title) => dispatch({ type: 'title', title })}
         onToggleFormulas={() => dispatch({ type: 'toggle-formulas' })}
         onCheck={check}
-        onVocabulary={() => undefined}
-        onHelp={() => undefined}
+        onVocabulary={() => setOverlay('words')}
+        onHelp={() => setOverlay('help')}
         onExample={(id) => dispatch({ type: 'load-example', id })}
         onExportJson={exportJson}
         onExportMarkdown={exportMarkdown}
@@ -231,7 +256,7 @@ export default function App() {
             onSetConclusion={(id) => dispatch({ type: 'set-conclusion', id })}
             onMove={(id, direction) => dispatch({ type: 'move-claim', id, direction })}
             onChangeWording={changeWording}
-            onAdd={() => undefined}
+            onAdd={() => setOverlay('composer')}
           />
         </div>
 
@@ -270,6 +295,29 @@ export default function App() {
           )}
         </aside>
       </main>
+
+      <Composer
+        open={overlay === 'composer'}
+        vocabulary={state.vocabulary}
+        customPatterns={state.customPatterns}
+        onClose={() => setOverlay('none')}
+        onAdd={addPayload}
+      />
+
+      <VocabularyPanel
+        open={overlay === 'words'}
+        vocabulary={state.vocabulary}
+        customPatterns={state.customPatterns}
+        onClose={() => setOverlay('none')}
+        onUpsertWord={(word) => dispatch({ type: 'upsert-word', word })}
+        onRemoveWord={(symbol) => dispatch({ type: 'remove-word', symbol })}
+        onUpsertThing={(thing) => dispatch({ type: 'upsert-thing', thing })}
+        onRemoveThing={(symbol) => dispatch({ type: 'remove-thing', symbol })}
+        onAddPattern={(pattern) => dispatch({ type: 'add-pattern', pattern })}
+        onRemovePattern={(id) => dispatch({ type: 'remove-pattern', id })}
+      />
+
+      <HelpDrawer open={overlay === 'help'} onClose={() => setOverlay('none')} />
     </div>
   );
 }
