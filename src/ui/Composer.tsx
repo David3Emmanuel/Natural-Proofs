@@ -277,7 +277,7 @@ function NodeEditor({
                     </div>
                   );
                 }
-                if (role.kind === 'word' && role.form === 'predicate') {
+                if (role.kind === 'word' && role.form === 'predicate' && shape.conditions !== false) {
                   return (
                     <div key={role.id} className="slot">
                       <span className="slot__label">{role.prompt}</span>

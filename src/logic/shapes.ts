@@ -8,6 +8,8 @@ export interface ShapeSpec {
   label: string;
   group: 'particular' | 'general' | 'combine';
   roles: RoleSpec[];
+  /** False when the wording cannot carry a compound predicate (denied forms). */
+  conditions?: boolean;
   build(fills: ResolvedFills): Formula;
 }
 
@@ -106,6 +108,36 @@ export const SHAPES: Record<ShapeId, ShapeSpec> = {
       role('B', 'word', 'how it is not', 'predicate'),
     ],
     build: (f) => Exists('x', And(unary(f.words.A.symbol, X), Not(applied(f, 'B', X)))),
+  },
+  everything: {
+    id: 'everything',
+    label: 'Everything is a certain way',
+    group: 'general',
+    roles: [role('A', 'word', 'how everything is', 'predicate')],
+    build: (f) => All('x', applied(f, 'A', X)),
+  },
+  something: {
+    id: 'something',
+    label: 'Something is a certain way',
+    group: 'general',
+    roles: [role('A', 'word', 'how something is', 'predicate')],
+    build: (f) => Exists('x', applied(f, 'A', X)),
+  },
+  nothing: {
+    id: 'nothing',
+    label: 'Nothing is a certain way',
+    group: 'general',
+    roles: [role('A', 'word', 'how nothing is', 'predicate')],
+    build: (f) => All('x', Not(applied(f, 'A', X))),
+  },
+  somethingNot: {
+    id: 'somethingNot',
+    label: 'Something is not a certain way',
+    group: 'general',
+    roles: [role('A', 'word', 'how it is not', 'predicate')],
+    // Denying a compound is said by denying the whole claim, not here.
+    conditions: false,
+    build: (f) => Exists('x', Not(applied(f, 'A', X))),
   },
   only: {
     id: 'only',

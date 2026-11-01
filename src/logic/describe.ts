@@ -167,7 +167,11 @@ export function describeFormula(f: Formula, book: PhraseBook): string {
       }
       if (f.kind === 'exists' && body.kind === 'not' && body.f.kind === 'atom') {
         const symbol = unarySymbol(body.f, variable);
-        if (symbol) return `Something that is not ${nounOf(symbol, book)}`;
+        if (symbol) return `Something ${negatePhrase(oneOf(symbol, book))}`;
+      }
+      if (body.kind !== 'not') {
+        const text = conditionText(body, variable, book);
+        if (text) return f.kind === 'all' ? `Everything ${text}` : `Something ${text}`;
       }
       const lead = f.kind === 'all' ? 'for everything' : 'for something';
       return `${lead}, ${describeFormula(body, book)}`;

@@ -69,6 +69,9 @@ the same as two separate *some man is* claims. A compound that is denied must be
 wrap the sentence in *It is not the case that …*, because *Socrates is not mortal and Greek* is
 ambiguous.
 
+Bare quantifiers need no kind: *everything*, *something*, *nothing*, and *there is something that is
+not* — `Everything is mortal`, `Nothing is depressed`, `There is something that is not mortal`.
+
 ## Wording
 
 A word carries the way it reads. Open **Words** to change it:

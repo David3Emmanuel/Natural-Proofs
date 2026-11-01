@@ -205,6 +205,22 @@ describe('the argument editor', () => {
     expect(screen.getByText('mortal(Socrates) ∧ man(Socrates)')).toBeTruthy();
   });
 
+  it('builds a bare quantifier without a kind', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const dialog = await openComposer(user, 'conclusion');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Something is not a certain way' }));
+    const selects = within(dialog).getAllByRole('combobox');
+    await user.selectOptions(selects[0], 'Mortal');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'There is something that is not mortal.' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
+    expect(claimTexts()).toContain('There is something that is not mortal.');
+  });
+
   it('asks which reading is meant when a wording has two', async () => {
     const user = userEvent.setup();
     render(<App />);

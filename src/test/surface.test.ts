@@ -74,6 +74,15 @@ function formula(source: string): Formula {
   return result.formula;
 }
 
+function formulaOf(
+  candidate: Pattern,
+  fills: Record<string, string | Sentence | Condition>,
+): Formula {
+  const built = materialize(sentenceOf(candidate, fills), vocabulary);
+  if ('error' in built) throw new Error(built.error);
+  return built.formula;
+}
+
 describe('word forms', () => {
   it('suggests the forms that go with the phrase about one thing', () => {
     expect(deriveForms('is a man')).toMatchObject({ many: 'are men', noun: 'man', nouns: 'men' });
@@ -216,6 +225,7 @@ describe('compound predicates', () => {
     return built.formula;
   }
 
+
   it('says two ways of being as one phrase', () => {
     const sentence = sentenceOf(pattern('p.one'), {
       C: 'socrates',
@@ -293,6 +303,42 @@ describe('compound predicates', () => {
       vocabulary,
     );
     expect(allowed.map((candidate) => candidate.id)).toEqual(['p.one']);
+  });
+});
+
+describe('bare quantifiers', () => {
+  it('says everything, something, nothing and something not', () => {
+    expect(say(pattern('e.everything'), { A: 'Mortal' })).toBe('Everything is mortal.');
+    expect(say(pattern('s.something'), { A: 'Mortal' })).toBe('Something is mortal.');
+    expect(say(pattern('n.nothing'), { A: 'Mortal' })).toBe('Nothing is mortal.');
+    expect(say(pattern('sn.there'), { A: 'Mortal' })).toBe('There is something that is not mortal.');
+  });
+
+  it('builds the four formulas', () => {
+    const cases: Array<[string, string]> = [
+      ['e.everything', '∀x Mortal(x)'],
+      ['s.something', '∃x Mortal(x)'],
+      ['n.nothing', '∀x ¬Mortal(x)'],
+      ['sn.there', '∃x ¬Mortal(x)'],
+    ];
+    for (const [id, source] of cases) {
+      expect(formulaKey(formulaOf(pattern(id), { A: 'Mortal' }))).toBe(formulaKey(formula(source)));
+    }
+  });
+
+  it('lets a compound be said under everything but not in a denial', () => {
+    expect(
+      say(pattern('e.everything'), {
+        A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Happy' }] },
+      }),
+    ).toBe('Everything is both mortal and happy.');
+    expect(
+      missingForms(
+        pattern('sn.there'),
+        { A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Happy' }] } },
+        vocabulary,
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });
 
