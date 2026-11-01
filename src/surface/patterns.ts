@@ -129,15 +129,15 @@ export const SEED_PATTERNS: Pattern[] = [
   },
   { id: 'only.only', shape: 'only', template: 'Only {B.nouns} {A.many}', seed: true },
   {
-    id: 'd.iff',
-    shape: 'definition',
-    template: 'A thing {A.one} if and only if it {B.one}',
-    seed: true,
-  },
-  {
     id: 'd.exactly',
     shape: 'definition',
     template: 'A thing {A.one} exactly when it {B.one}',
+    seed: true,
+  },
+  {
+    id: 'd.cases',
+    shape: 'definition',
+    template: 'A thing {A.one} exactly in those cases where it {B.one}',
     seed: true,
   },
 

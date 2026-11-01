@@ -164,6 +164,8 @@ describe('the argument editor', () => {
     render(<App />);
     const dialog = await openComposer(user, 'definition');
 
+    expect(within(dialog).queryByRole('tab')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Write the formula myself/ })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'One kind is exactly the other kind' }));
     const selects = within(dialog).getAllByRole('combobox');
     await user.selectOptions(selects[0], 'Man');

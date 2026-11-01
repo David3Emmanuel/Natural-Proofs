@@ -175,8 +175,8 @@ describe('seed patterns', () => {
     expect(say(pattern('d.exactly'), { A: 'Man', B: 'Mortal' })).toBe(
       'A thing is a man exactly when it is mortal.',
     );
-    expect(say(pattern('d.iff'), { A: 'Man', B: 'Mortal' })).toBe(
-      'A thing is a man if and only if it is mortal.',
+    expect(say(pattern('d.cases'), { A: 'Man', B: 'Mortal' })).toBe(
+      'A thing is a man exactly in those cases where it is mortal.',
     );
   });
 

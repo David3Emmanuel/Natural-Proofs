@@ -94,6 +94,8 @@ interface NodeEditorProps {
   path: string;
   title?: string;
   depth: number;
+  /** When set, this node can only use that shape (the definitions section). */
+  onlyShape?: ShapeId;
   nodes: Record<string, NodeState>;
   setNode(path: string, patch: Partial<NodeState>): void;
   vocabulary: Vocabulary;
@@ -106,6 +108,7 @@ function NodeEditor({
   path,
   title,
   depth,
+  onlyShape,
   nodes,
   setNode,
   vocabulary,
@@ -192,36 +195,46 @@ function NodeEditor({
 
       {!node.shape && (
         <>
-          <div className="composer__groups" role="tablist" aria-label="Kind of sentence">
-            {GROUPS.map((group) => (
-              <button
-                key={group.id}
-                type="button"
-                role="tab"
-                aria-selected={node.group === group.id}
-                className={`choice ${node.group === group.id ? 'choice--on' : ''}`}
-                onClick={() => setNode(path, { group: group.id })}
-              >
-                <span className="choice__title">{group.label}</span>
-                <span className="choice__blurb">{group.blurb}</span>
+          {onlyShape ? (
+            <div className="composer__shapes">
+              <button type="button" className="pill" onClick={() => chooseShape(onlyShape)}>
+                {SHAPES[onlyShape].label}
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <>
+              <div className="composer__groups" role="tablist" aria-label="Kind of sentence">
+                {GROUPS.map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={node.group === group.id}
+                    className={`choice ${node.group === group.id ? 'choice--on' : ''}`}
+                    onClick={() => setNode(path, { group: group.id })}
+                  >
+                    <span className="choice__title">{group.label}</span>
+                    <span className="choice__blurb">{group.blurb}</span>
+                  </button>
+                ))}
+              </div>
 
-          <div className="composer__shapes">
-            {Object.values(SHAPES)
-              .filter((item) => item.group === node.group)
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`pill ${node.shape === item.id ? 'pill--on' : ''}`}
-                  onClick={() => chooseShape(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-          </div>
+              <div className="composer__shapes">
+                {Object.values(SHAPES)
+                  .filter((item) => item.group === node.group)
+                  .map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`pill ${node.shape === item.id ? 'pill--on' : ''}`}
+                      onClick={() => chooseShape(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -229,9 +242,11 @@ function NodeEditor({
         <>
           <div className="node__head">
             <p className="node__shape">{shape.label}</p>
-            <button type="button" className="link" onClick={() => setNode(path, { shape: null, pattern: null, ambiguous: null, fills: {} })}>
-              choose another kind
-            </button>
+            {!onlyShape && (
+              <button type="button" className="link" onClick={() => setNode(path, { shape: null, pattern: null, ambiguous: null, fills: {} })}>
+                choose another kind
+              </button>
+            )}
           </div>
 
           <section className="composer__block">
@@ -642,14 +657,16 @@ export function Composer({ open, target, vocabulary, customPatterns, onClose, on
                 ? 'This will be added as a definition. It fixes what a word means, rather than saying how the world is.'
                 : 'This will be added as a premise.'}
           </p>
-          <button
-            type="button"
-            className="link"
-            onClick={() => setAdvanced(!advanced)}
-            aria-expanded={advanced}
-          >
-            {advanced ? '− Go back to building it from words' : '+ Write the formula myself'}
-          </button>
+          {target !== 'definitions' && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => setAdvanced(!advanced)}
+              aria-expanded={advanced}
+            >
+              {advanced ? '− Go back to building it from words' : '+ Write the formula myself'}
+            </button>
+          )}
 
           {advanced ? (
             <div className="advanced">
@@ -682,6 +699,7 @@ export function Composer({ open, target, vocabulary, customPatterns, onClose, on
               <NodeEditor
                 path=""
                 depth={0}
+                onlyShape={target === 'definitions' ? 'definition' : undefined}
                 nodes={nodes}
                 setNode={setNode}
                 vocabulary={merged}
