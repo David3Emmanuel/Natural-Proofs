@@ -148,3 +148,6 @@ scripts/shot.mjs    headless screenshots for visual checks
   manage. The phrasing fields accept whatever you type.
 - The counterexample search is a bounded search. A valid argument without a short proof may be
   reported as undetermined; it is never reported as invalid without a situation to show.
+- The hidden-assumption search finds premises that would make a conclusion follow. It does not
+  report what a statement takes for granted in the verbal-reasoning sense; a repair that closes the
+  argument only by leaving a kind empty is shown apart, with that reason, rather than offered.

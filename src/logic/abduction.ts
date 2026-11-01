@@ -1,9 +1,10 @@
 import type { Formula, Signature } from './ast';
-import { All, And, Atom, EQ, Exists, Impl, Not, V, countNodes, formulaKey } from './ast';
+import { All, And, Atom, EQ, Exists, Impl, Not, V, collectSignature, countNodes, formulaKey } from './ast';
 import type { Model } from './model';
 import { evaluate } from './eval';
 import { checkArgument } from './entailment';
 import type { CheckOptions } from './entailment';
+import { findSituation } from './search';
 
 export type SuggestionKind = 'universal' | 'existential' | 'ground';
 
@@ -21,11 +22,21 @@ export interface AbductionOptions extends CheckOptions {
   maxPairs?: number;
 }
 
+/** A valid repair that closes the argument only by emptying a kind. */
+export interface HollowRepair {
+  /** One candidate premise, or two when it is a pair. */
+  formulas: Formula[];
+  /** The conclusion predicate this repair would leave with no instances. */
+  empties: string;
+}
+
 export interface AbductionResult {
   singles: Suggestion[];
   pairs: Suggestion[][];
   /** Candidate premises that would make the premises inconsistent. */
   contradictions: Formula[];
+  /** Repairs shown apart because the conclusion is true of nothing under them. */
+  hollow: HollowRepair[];
   exhausted: boolean;
   checked: number;
 }
@@ -121,6 +132,47 @@ function kindBonus(kind: SuggestionKind): number {
   return 0;
 }
 
+/** Unary predicates named by the conclusion: the kinds a repair can empty. */
+function conclusionKinds(conclusion: Formula): string[] {
+  const signature = collectSignature([conclusion]);
+  return [...signature.preds.entries()]
+    .filter(([pred, arity]) => pred !== EQ && arity === 1)
+    .map(([pred]) => pred);
+}
+
+/** False when the premises already leave no room for the kind. */
+function kindIsOpen(premises: Formula[], pred: string, opts: AbductionOptions): boolean {
+  const search = findSituation([...premises, Exists('z', Atom(pred, [V('z')]))], {
+    maxObjects: opts.maxObjects,
+  });
+  return search.models.length > 0;
+}
+
+/**
+ * The kind this repair would empty, or null when the repair is real.
+ *
+ * "Every monarchy is a republic" makes the tax conclusion true only because it
+ * leaves no monarchies: the conclusion is then true of nothing. Such a premise
+ * is a valid repair, but not an assumption the argument was making.
+ */
+function emptiedKind(
+  premises: Formula[],
+  repair: Formula[],
+  conclusion: Formula,
+  kinds: string[],
+  opts: AbductionOptions,
+  budget: { left: number },
+): string | null {
+  for (const pred of kinds) {
+    if (budget.left <= 0) return null;
+    budget.left -= 1;
+    const exists = Exists('z', Atom(pred, [V('z')]));
+    const verdict = checkArgument([...premises, ...repair, exists], conclusion, opts);
+    if (verdict.status === 'inconsistent' || verdict.status === 'invalid') return pred;
+  }
+  return null;
+}
+
 /**
  * Suggest premises that would close the argument. Every suggestion is tested by
  * a full validity check of premises + suggestion; the countermodels are used
@@ -138,7 +190,7 @@ export function suggestAssumptions(
   const maxPairs = opts.maxPairs ?? 6;
 
   if (models.length === 0) {
-    return { singles: [], pairs: [], contradictions: [], exhausted: false, checked: 0 };
+    return { singles: [], pairs: [], contradictions: [], hollow: [], exhausted: false, checked: 0 };
   }
 
   const conclusionKey = formulaKey(conclusion);
@@ -168,8 +220,19 @@ export function suggestAssumptions(
   const singles: Suggestion[] = [];
   const contradictions: Formula[] = [];
   const nearMisses: Suggestion[] = [];
+  const hollow: HollowRepair[] = [];
   let checked = 0;
   let exhausted = false;
+
+  // The kinds are surveyed lazily: a call with no valid repair never pays for it.
+  let openKinds: string[] | null = null;
+  const kinds = (): string[] => {
+    if (!openKinds) {
+      openKinds = conclusionKinds(conclusion).filter((pred) => kindIsOpen(premises, pred, opts));
+    }
+    return openKinds;
+  };
+  const budget = { left: 40 };
 
   for (const candidate of scored) {
     if (checked >= maxChecks) {
@@ -180,6 +243,11 @@ export function suggestAssumptions(
     const verdict = checkArgument([...premises, candidate.formula], conclusion, opts);
     if (verdict.status === 'valid') {
       if (formulaKey(candidate.formula) === conclusionKey) continue;
+      const empties = emptiedKind(premises, [candidate.formula], conclusion, kinds(), opts, budget);
+      if (empties) {
+        hollow.push({ formulas: [candidate.formula], empties });
+        continue;
+      }
       const kind = kindOf(candidate.formula);
       singles.push({
         formula: candidate.formula,
@@ -221,7 +289,10 @@ export function suggestAssumptions(
           opts,
         );
         if (verdict.status === 'valid') {
-          pairs.push([shortlist[i], shortlist[j]]);
+          const pair = [shortlist[i].formula, shortlist[j].formula];
+          const empties = emptiedKind(premises, pair, conclusion, kinds(), opts, budget);
+          if (empties) hollow.push({ formulas: pair, empties });
+          else pairs.push([shortlist[i], shortlist[j]]);
         }
       }
     }
@@ -238,6 +309,7 @@ export function suggestAssumptions(
     singles: shown.slice(0, 6),
     pairs: pairs.slice(0, 3),
     contradictions: contradictions.slice(0, 4),
+    hollow: hollow.slice(0, 6),
     exhausted,
     checked,
   };

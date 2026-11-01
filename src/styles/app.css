@@ -784,24 +784,39 @@ h3 {
   color: var(--ink-faint);
 }
 
-.assumption__contradictions {
+.assumption__contradictions,
+.assumption__hollow {
   margin-top: 1rem;
   padding-top: 0.8rem;
   border-top: 1px solid var(--rule);
 }
 
-.assumption__contradictions h3 {
+.assumption__contradictions h3,
+.assumption__hollow h3 {
   font-size: 0.9rem;
   font-family: var(--sans);
   color: var(--warn);
   margin-bottom: 0.3rem;
 }
 
-.assumption__contradictions ul {
+.assumption__hollow h3 {
+  color: var(--ink-soft);
+}
+
+.assumption__contradictions ul,
+.assumption__hollow ul {
   margin: 0;
   padding-left: 1.1rem;
   font-size: 0.85rem;
   color: var(--ink-soft);
+}
+
+.assumption__hollow li {
+  margin-bottom: 0.6rem;
+}
+
+.assumption__hollow li p {
+  margin: 0;
 }
 
 /* ---------- legend ---------- */

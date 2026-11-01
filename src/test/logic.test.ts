@@ -322,6 +322,35 @@ describe('hidden assumptions', () => {
     expect(keys).not.toContain(formulaKey(formula('∀x Mortal(x)')));
   });
 
+  it('keeps repairs that only empty a kind out of the suggestions', () => {
+    const premises = [
+      formula('∀x(Monarchic(x) → Royal(x))'),
+      formula('∀x(Royal(x) → Monarchic(x))'),
+      formula('∀x(Republican(x) → ¬Monarchic(x))'),
+    ];
+    const conclusion = formula('∀x∀y((Monarchic(x) ∧ Republican(y)) → TaxesMore(x, y))');
+    const verdict = checkArgument(premises, conclusion);
+    expect(verdict.status).toBe('invalid');
+    if (verdict.status !== 'invalid') return;
+
+    const result = suggestAssumptions(
+      premises,
+      conclusion,
+      verdict.models,
+      collectSignature([...premises, conclusion]),
+      { maxChecks: 200 },
+    );
+    expect(result.singles).toHaveLength(0);
+    expect(result.pairs).toHaveLength(0);
+    expect(result.hollow.length).toBeGreaterThanOrEqual(6);
+    expect(
+      result.hollow.every(
+        (repair) => repair.empties === 'Monarchic' || repair.empties === 'Republican',
+      ),
+    ).toBe(true);
+    expect(result.contradictions.length).toBeGreaterThan(0);
+  });
+
   it('reports nothing when the argument already follows', () => {
     const premises = [formula('Man(socrates)'), formula('∀x(Man(x) → Mortal(x))')];
     const conclusion = formula('Mortal(socrates)');

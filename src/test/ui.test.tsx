@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { AssumptionCards } from '../ui/AssumptionCards';
+import { parseFormula } from '../logic/parser';
 
 beforeEach(() => {
   localStorage.clear();
@@ -340,5 +342,62 @@ describe('the argument editor', () => {
     await user.click(screen.getByRole('button', { name: 'Use this formula' }));
     expect(screen.getByText(/I expected a sentence here/i)).toBeTruthy();
     expect(claimTexts()[0]).toBe('Every man is mortal.');
+  });
+});
+
+describe('the assumptions panel', () => {
+  it('shows repairs that only empty a kind separately, without offering them', () => {
+    const formula = (source: string) => {
+      const parsed = parseFormula(source);
+      if (!parsed.formula) throw new Error(source);
+      return parsed.formula;
+    };
+    const vocabulary = {
+      words: {
+        Monarchic: {
+          symbol: 'Monarchic',
+          arity: 1 as const,
+          label: 'monarchy',
+          one: 'is a monarchy',
+          many: 'are monarchies',
+          noun: 'monarchy',
+          nouns: 'monarchies',
+        },
+        Republican: {
+          symbol: 'Republican',
+          arity: 1 as const,
+          label: 'republic',
+          one: 'is a republic',
+          many: 'are republics',
+          noun: 'republic',
+          nouns: 'republics',
+        },
+      },
+      constants: {},
+    };
+
+    render(
+      <AssumptionCards
+        assumptions={{
+          singles: [],
+          pairs: [],
+          contradictions: [formula('∃x(Monarchic(x) ∧ Republican(x))')],
+          hollow: [
+            { formulas: [formula('∀x(Monarchic(x) → Republican(x))')], empties: 'Monarchic' },
+          ],
+          exhausted: false,
+          checked: 12,
+        }}
+        vocabulary={vocabulary}
+        onAdd={() => {}}
+        onAddBoth={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('No missing premise found')).toBeTruthy();
+    expect(screen.getByText(/Each one really does make the conclusion follow/)).toBeTruthy();
+    expect(screen.getByText(/would leave no monarchies/)).toBeTruthy();
+    expect(screen.getByText('These would contradict your premises')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add as a premise' })).toBeNull();
   });
 });
