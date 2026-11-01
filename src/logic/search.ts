@@ -1,7 +1,7 @@
 import type { Formula } from './ast';
 import { EQ, Not, collectSignature } from './ast';
 import { ground } from './ground';
-import type { AtomInfo } from './ground';
+import type { AtomInfo, Prop } from './ground';
 import { modelKey } from './model';
 import type { Model } from './model';
 import { solveProp } from './sat';
@@ -76,13 +76,30 @@ export function findSituation(forms: Formula[], opts: SearchOptions = {}): Searc
       exhausted = false;
       return;
     }
-    const outcome = solveProp(grounded.prop, satBudget);
-    if (outcome.exhausted) {
-      exhausted = false;
-      return;
+
+    // Enumerate genuinely different situations of this size: after each model,
+    // exclude exactly that assignment so the next solve cannot return it again.
+    let prop = grounded.prop;
+    while (models.length < maxModels) {
+      const outcome = solveProp(prop, satBudget);
+      if (outcome.exhausted) {
+        exhausted = false;
+        return;
+      }
+      if (!outcome.atoms) return;
+      record(grounded.registry, outcome.atoms, objects, constEnv);
+      if (grounded.registry.size === 0) return;
+      const differ: Prop[] = [];
+      for (const key of grounded.registry.keys()) {
+        const value = outcome.atoms.get(key) ?? false;
+        differ.push(value ? { t: 'not', a: { t: 'atom', key } } : { t: 'atom', key });
+      }
+      prop = {
+        t: 'and',
+        a: prop,
+        b: differ.reduce((left, right) => ({ t: 'or', a: left, b: right })),
+      };
     }
-    if (!outcome.atoms) return;
-    record(grounded.registry, outcome.atoms, objects, constEnv);
   };
 
   // Without equality, names can be assumed distinct; with equality, a name's

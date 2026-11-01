@@ -98,7 +98,7 @@ export function ConclusionRail({
             <CountermodelView
               models={focused.check.positive.models}
               vocabulary={vocabulary}
-              premises={doc.premises}
+              premises={[...doc.definitions, ...doc.premises]}
               conclusion={focused.claim}
               heading="A situation where it fails"
             />
@@ -107,7 +107,7 @@ export function ConclusionRail({
             <CountermodelView
               models={focused.check.negative.models}
               vocabulary={vocabulary}
-              premises={doc.premises}
+              premises={[...doc.definitions, ...doc.premises]}
               conclusion={focused.claim}
               heading="A situation where it holds"
             />

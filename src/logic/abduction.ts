@@ -1,5 +1,19 @@
 import type { Formula, Signature } from './ast';
-import { All, And, Atom, EQ, Exists, Impl, Not, V, collectSignature, countNodes, formulaKey } from './ast';
+import {
+  All,
+  And,
+  Atom,
+  C,
+  EQ,
+  Exists,
+  Impl,
+  Not,
+  V,
+  collectSignature,
+  countNodes,
+  formulaKey,
+  substitute,
+} from './ast';
 import type { Model } from './model';
 import { evaluate } from './eval';
 import { checkArgument } from './entailment';
@@ -174,6 +188,26 @@ function emptiedKind(
 }
 
 /**
+ * The criteria of a defined term are the premises its use is missing.
+ *
+ * A definition `∀x(P(x) ↔ φ(x))` licenses replacing P(c) with φ(c); when the
+ * conclusion is about c, φ(c) is the natural suppressed premise. These are
+ * added as candidates and still verified like any other.
+ */
+function definitionExpansions(premises: Formula[], consts: string[]): Formula[] {
+  const out: Formula[] = [];
+  for (const premise of premises) {
+    if (premise.kind !== 'all' || premise.f.kind !== 'iff') continue;
+    for (const name of consts) {
+      const term = C(name);
+      out.push(substitute(premise.f.l, premise.v, term));
+      out.push(substitute(premise.f.r, premise.v, term));
+    }
+  }
+  return out;
+}
+
+/**
  * Suggest premises that would close the argument. Every suggestion is tested by
  * a full validity check of premises + suggestion; the countermodels are used
  * only to order the list and to explain why a suggestion matters.
@@ -198,6 +232,17 @@ export function suggestAssumptions(
   collectPreds(conclusion, conclusionPreds);
 
   const candidates = generateCandidates(signature, maxCandidates);
+  // Definitions contribute criteria the vocabulary alone would not rank.
+  const expanded = definitionExpansions(premises, [...signature.consts]);
+  if (expanded.length > 0) {
+    const seen = new Set(candidates.map((candidate) => formulaKey(candidate)));
+    for (const candidate of expanded) {
+      const key = formulaKey(candidate);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(candidate);
+    }
+  }
   const scored: Array<{ formula: Formula; blocks: number; size: number; relevant: boolean }> = [];
   for (const candidate of candidates) {
     let blocks = 0;

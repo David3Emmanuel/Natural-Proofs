@@ -351,6 +351,34 @@ describe('hidden assumptions', () => {
     expect(result.contradictions.length).toBeGreaterThan(0);
   });
 
+  it('suggests the criteria of a defined term', () => {
+    const definition = formula('∀x(depressed(x) ↔ (sad(x) ∧ ¬interest(x)))');
+    const conclusion = formula('depressed(david)');
+    const verdict = checkConclusion([definition], conclusion);
+    expect(verdict.status).toBe('undetermined');
+    if (verdict.positive.status !== 'invalid') return;
+
+    const result = suggestAssumptions(
+      [definition],
+      conclusion,
+      verdict.positive.models,
+      collectSignature([definition, conclusion]),
+      { maxChecks: 200 },
+    );
+    const keys = result.singles.map((suggestion) => formulaKey(suggestion.formula));
+    expect(keys).toContain(formulaKey(formula('sad(david) ∧ ¬interest(david)')));
+  });
+
+  it('finds different situations, not one per size', () => {
+    const definition = formula('∀x(depressed(x) ↔ (sad(x) ∧ ¬interest(x)))');
+    const verdict = checkConclusion([definition], formula('depressed(david)'));
+    if (verdict.positive.status !== 'invalid') throw new Error('expected countermodels');
+    const values = new Set(
+      verdict.positive.models.map((model) => evaluate(formula('sad(david)'), model)),
+    );
+    expect(values.size).toBeGreaterThan(1);
+  });
+
   it('reports nothing when the argument already follows', () => {
     const premises = [formula('Man(socrates)'), formula('∀x(Man(x) → Mortal(x))')];
     const conclusion = formula('Mortal(socrates)');
