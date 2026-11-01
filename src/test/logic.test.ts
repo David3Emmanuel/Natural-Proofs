@@ -249,6 +249,36 @@ describe('hidden assumptions', () => {
     expect(readings[0]).toBe('Every man is mortal.');
   });
 
+  it('proposes a premise whose consequent is negative', () => {
+    const premises = [formula('CanAutomate(coding)')];
+    const conclusion = formula('¬Needed(coding)');
+    const verdict = checkArgument(premises, conclusion);
+    expect(verdict.status).toBe('invalid');
+    if (verdict.status !== 'invalid') return;
+
+    const signature = collectSignature([...premises, conclusion]);
+    const result = suggestAssumptions(premises, conclusion, verdict.models, signature, { maxChecks: 200 });
+    const keys = result.singles.map((suggestion) => formulaKey(suggestion.formula));
+    expect(keys).toContain(formulaKey(formula('∀x(CanAutomate(x) → ¬Needed(x))')));
+  });
+
+  it('proposes a premise that combines two conditions', () => {
+    const premises = [formula('Automatable(coding)'), formula('TakesYears(coding)')];
+    const conclusion = formula('¬Worth(coding)');
+    const verdict = checkArgument(premises, conclusion);
+    expect(verdict.status).toBe('invalid');
+    if (verdict.status !== 'invalid') return;
+
+    const signature = collectSignature([...premises, conclusion]);
+    const result = suggestAssumptions(premises, conclusion, verdict.models, signature, { maxChecks: 200 });
+    const keys = result.singles.map((suggestion) => formulaKey(suggestion.formula));
+    const wanted = [
+      formulaKey(formula('∀x((TakesYears(x) ∧ Automatable(x)) → ¬Worth(x))')),
+      formulaKey(formula('∀x((Automatable(x) ∧ TakesYears(x)) → ¬Worth(x))')),
+    ];
+    expect(keys.some((key) => wanted.includes(key))).toBe(true);
+  });
+
   it('reports nothing when the argument already follows', () => {
     const premises = [formula('Man(socrates)'), formula('∀x(Man(x) → Mortal(x))')];
     const conclusion = formula('Mortal(socrates)');

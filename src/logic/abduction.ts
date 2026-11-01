@@ -55,6 +55,7 @@ export function generateCandidates(signature: Signature, maxCandidates = 400): F
     for (const other of unary) {
       if (other === pred) continue;
       push(All('x', Impl(Atom(pred, [X]), Atom(other, [X]))));
+      push(All('x', Impl(Atom(pred, [X]), Not(Atom(other, [X])))));
       push(Exists('x', And(Atom(pred, [X]), Atom(other, [X]))));
     }
   }
@@ -73,6 +74,27 @@ export function generateCandidates(signature: Signature, maxCandidates = 400): F
         push(
           Impl(Atom(left, [{ kind: 'const', name }]), Atom(right, [{ kind: 'const', name }])),
         );
+        push(
+          Impl(
+            Atom(left, [{ kind: 'const', name }]),
+            Not(Atom(right, [{ kind: 'const', name }])),
+          ),
+        );
+      }
+    }
+  }
+
+  // Two conditions together implying a third: the shape of "anything that takes
+  // years to learn and can be automated is not worth the effort". Added last
+  // because it is the largest family, so the simpler candidates are always kept.
+  for (const first of unary) {
+    for (const second of unary) {
+      if (first === second) continue;
+      for (const result of unary) {
+        if (result === first || result === second) continue;
+        const pair = And(Atom(first, [X]), Atom(second, [X]));
+        push(All('x', Impl(pair, Atom(result, [X]))));
+        push(All('x', Impl(pair, Not(Atom(result, [X])))));
       }
     }
   }
