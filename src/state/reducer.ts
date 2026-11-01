@@ -100,6 +100,8 @@ export function reducer(state: WorkspaceState, action: Action): WorkspaceState {
       };
     case 'transfer-claim': {
       if (action.from === action.to) return state;
+      // A definition stays a definition: only premises and conclusions move.
+      if (action.from === 'definitions' || action.to === 'definitions') return state;
       const from = claimsOf(state.doc, action.from);
       const claim = from.find((item) => item.id === action.id);
       if (!claim) return state;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { arityIssues, duplicateGroups, materialize, newClaim } from '../state/argument';
+import { arityIssues, duplicateGroups, materialize, newClaim, theoryFormulas } from '../state/argument';
 import type { ArgumentDoc, Claim } from '../state/argument';
 import { initialState, reducer } from '../state/reducer';
 import { loadState, saveState } from '../state/storage';
@@ -13,8 +13,8 @@ function formula(source: string): Formula {
   return result.formula;
 }
 
-function docOf(premises: Claim[], conclusions: Claim[]): ArgumentDoc {
-  return { title: 't', premises, conclusions };
+function docOf(premises: Claim[], conclusions: Claim[], definitions: Claim[] = []): ArgumentDoc {
+  return { title: 't', definitions, premises, conclusions };
 }
 
 function stateOf(doc: ArgumentDoc) {
@@ -72,6 +72,31 @@ describe('the workspace', () => {
     expect(withBoth.doc.conclusions).toHaveLength(1);
   });
 
+  it('keeps a definition in its own list and in the theory', () => {
+    const definition = newClaim({ text: 'd', formula: formula('∀x(Man(x) ↔ Mortal(x))') });
+    const premise = newClaim({ text: 'p', formula: formula('Man(socrates)') });
+    const doc = docOf([premise], [], [definition]);
+    expect(doc.definitions).toHaveLength(1);
+    expect(doc.premises).toHaveLength(1);
+    expect(theoryFormulas(doc).map(formulaKey)).toEqual([
+      formulaKey(definition.formula!),
+      formulaKey(premise.formula!),
+    ]);
+  });
+
+  it('refuses to move a definition into premises or conclusions', () => {
+    const definition = newClaim({ text: 'd', formula: formula('∀x(Man(x) ↔ Mortal(x))') });
+    const state = stateOf(docOf([], [], [definition]));
+    const moved = reducer(state, {
+      type: 'transfer-claim',
+      from: 'definitions',
+      to: 'premises',
+      id: definition.id,
+    });
+    expect(moved.doc.definitions).toHaveLength(1);
+    expect(moved.doc.premises).toHaveLength(0);
+  });
+
   it('moves a claim between the lists', () => {
     const premise = newClaim({ text: 'p', formula: formula('P(a)') });
     const state = stateOf(docOf([premise], []));
@@ -103,7 +128,8 @@ describe('the workspace', () => {
   it('round-trips through storage', () => {
     const premise = newClaim({ text: 'p', formula: formula('P(a)') });
     const conclusion = newClaim({ text: 'c', formula: formula('Q(a)') });
-    const doc = docOf([premise], [conclusion]);
+    const definition = newClaim({ text: 'd', formula: formula('∀x(P(x) ↔ Q(x))') });
+    const doc = docOf([premise], [conclusion], [definition]);
     saveState({
       doc,
       vocabulary: { words: {}, constants: {} },
@@ -113,6 +139,7 @@ describe('the workspace', () => {
     const loaded = loadState();
     expect(loaded?.doc.premises).toHaveLength(1);
     expect(loaded?.doc.conclusions).toHaveLength(1);
+    expect(loaded?.doc.definitions).toHaveLength(1);
     expect(loaded?.doc.conclusions[0].text).toBe('c');
     expect(formulaKey(loaded!.doc.conclusions[0].formula!)).toBe(formulaKey(conclusion.formula!));
   });
@@ -137,6 +164,7 @@ describe('the workspace', () => {
       }),
     );
     const loaded = loadState();
+    expect(loaded?.doc.definitions).toHaveLength(0);
     expect(loaded?.doc.premises.map((claim) => claim.id)).toEqual(['c1']);
     expect(loaded?.doc.conclusions.map((claim) => claim.id)).toEqual(['c2']);
   });
@@ -170,6 +198,7 @@ describe('the workspace', () => {
       }),
     );
     const loaded = loadState();
+    expect(loaded?.doc.definitions).toHaveLength(0);
     expect(loaded?.doc.premises).toHaveLength(0);
     expect(loaded?.doc.conclusions[0].sentence?.shape).toBe('universal');
     expect(loaded?.doc.conclusions[0].sentence?.fills).toEqual({ A: 'Man', B: 'Mortal' });

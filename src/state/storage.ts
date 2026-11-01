@@ -6,7 +6,7 @@ import { SHAPES } from '../logic/shapes';
 export const STORAGE_KEY = 'natural-proofs:v1';
 
 export interface PersistedState {
-  version: 3;
+  version: 4;
   doc: ArgumentDoc;
   vocabulary: Vocabulary;
   customPatterns: Pattern[];
@@ -29,6 +29,7 @@ interface StoredClaim extends Partial<Claim> {
 
 interface StoredDoc {
   title?: unknown;
+  definitions?: unknown;
   premises?: unknown;
   conclusions?: unknown;
   claims?: unknown;
@@ -64,15 +65,22 @@ function migrateClaim(stored: StoredClaim): Claim {
 /**
  * Bring a document of any saved version up to date. Before version 3 there was
  * one list with a marked conclusion and optional asides; asides are dropped
- * because compounds now hold their parts inside themselves.
+ * because compounds now hold their parts inside themselves. Definitions became
+ * their own list in version 4; older documents simply have none.
  */
 export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
   const title = typeof raw.title === 'string' ? raw.title : 'An argument';
 
-  if (Array.isArray(raw.premises) || Array.isArray(raw.conclusions)) {
+  if (Array.isArray(raw.definitions) || Array.isArray(raw.premises) || Array.isArray(raw.conclusions)) {
+    const definitions = Array.isArray(raw.definitions) ? (raw.definitions as StoredClaim[]) : [];
     const premises = Array.isArray(raw.premises) ? (raw.premises as StoredClaim[]) : [];
     const conclusions = Array.isArray(raw.conclusions) ? (raw.conclusions as StoredClaim[]) : [];
-    return { title, premises: premises.map(migrateClaim), conclusions: conclusions.map(migrateClaim) };
+    return {
+      title,
+      definitions: definitions.map(migrateClaim),
+      premises: premises.map(migrateClaim),
+      conclusions: conclusions.map(migrateClaim),
+    };
   }
 
   if (Array.isArray(raw.claims)) {
@@ -80,6 +88,7 @@ export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
     const conclusionId = typeof raw.conclusionId === 'string' ? raw.conclusionId : null;
     return {
       title,
+      definitions: [],
       premises: stored
         .filter((claim) => claim.id !== conclusionId && claim.useAsPremise !== false)
         .map(migrateClaim),
@@ -92,7 +101,7 @@ export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
 
 export function saveState(state: Omit<PersistedState, 'version'>): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 3, ...state }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 4, ...state }));
   } catch {
     // Storage can be full or blocked; losing the autosave is not worth an error.
   }
@@ -118,7 +127,7 @@ export function loadState(): PersistedState | null {
     const doc = normalizeDoc(parsed.doc);
     if (!doc) return null;
     return {
-      version: 3,
+      version: 4,
       doc,
       vocabulary: parsed.vocabulary,
       customPatterns: Array.isArray(parsed.customPatterns) ? (parsed.customPatterns as Pattern[]) : [],

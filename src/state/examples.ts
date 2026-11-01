@@ -46,6 +46,7 @@ interface ClaimSpec {
 function documentWith(title: string, claims: Claim[], conclusionId: string): ArgumentDoc {
   return {
     title,
+    definitions: [],
     premises: claims.filter((claim) => claim.id !== conclusionId),
     conclusions: claims.filter((claim) => claim.id === conclusionId),
   };

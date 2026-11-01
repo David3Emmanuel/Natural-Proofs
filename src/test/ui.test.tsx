@@ -16,12 +16,16 @@ function claimTexts(): string[] {
     .map((element) => (element as HTMLTextAreaElement).value);
 }
 
-function region(name: 'Premises' | 'Conclusions') {
+function region(name: 'Definitions' | 'Premises' | 'Conclusions') {
   return within(screen.getByRole('region', { name }));
 }
 
-async function openComposer(user: ReturnType<typeof userEvent.setup>, target: 'premise' | 'conclusion') {
-  const name = target === 'premise' ? 'Add a premise' : 'Add a conclusion';
+async function openComposer(
+  user: ReturnType<typeof userEvent.setup>,
+  target: 'definition' | 'premise' | 'conclusion',
+) {
+  const name =
+    target === 'premise' ? 'Add a premise' : target === 'conclusion' ? 'Add a conclusion' : 'Add a definition';
   await user.click(screen.getByRole('button', { name }));
   return screen.findByRole('dialog', { name: 'Add a sentence' });
 }
@@ -155,10 +159,10 @@ describe('the argument editor', () => {
     expect(claimTexts()).toContain('Every mortal is a man.');
   });
 
-  it('builds a definition as a biconditional', async () => {
+  it('builds a definition into its own section', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const dialog = await openComposer(user, 'premise');
+    const dialog = await openComposer(user, 'definition');
 
     await user.click(within(dialog).getByRole('button', { name: 'One kind is exactly the other kind' }));
     const selects = within(dialog).getAllByRole('combobox');
@@ -169,8 +173,10 @@ describe('the argument editor', () => {
     );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
-    expect(claimTexts()).toContain('A thing is a man exactly when it is mortal.');
-    expect(region('Premises').getAllByRole('textbox')).toHaveLength(3);
+    expect(region('Definitions').getAllByRole('textbox')).toHaveLength(1);
+    expect(region('Definitions').getByDisplayValue('A thing is a man exactly when it is mortal.')).toBeTruthy();
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(2);
+    expect(within(screen.getByRole('region', { name: 'Definitions' })).queryByRole('button', { name: /move to/ })).toBeNull();
   });
 
   it('asks which reading is meant when a wording has two', async () => {
@@ -331,7 +337,7 @@ describe('the argument editor', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const jsonDialog = await screen.findByRole('dialog', { name: 'Save a copy' });
     const json = (within(jsonDialog).getByLabelText('Save a copy text') as HTMLTextAreaElement).value;
-    expect(json).toContain('"version": 3');
+    expect(json).toContain('"version": 4');
     expect(json).toContain('Every man is mortal.');
 
     await user.click(within(jsonDialog).getByRole('button', { name: 'Copy' }));
@@ -344,6 +350,7 @@ describe('the argument editor', () => {
     const markdownDialog = await screen.findByRole('dialog', { name: 'Markdown copy' });
     const markdown = (within(markdownDialog).getByLabelText('Markdown copy text') as HTMLTextAreaElement)
       .value;
+    expect(markdown).toContain('## Definitions');
     expect(markdown).toContain('## Premises');
     expect(markdown).toContain('C1. Socrates is mortal.');
     expect(markdown).toContain('**Must be true.**');

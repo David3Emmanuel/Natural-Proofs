@@ -28,7 +28,8 @@ interface ClaimRowProps {
   onRemove(): void;
   onMove(direction: -1 | 1): void;
   onChangeWording(pattern: Pattern): void;
-  onTransfer(): void;
+  /** Absent for definitions, which stay in their own list. */
+  onTransfer?(): void;
   onDetails?: () => void;
 }
 
@@ -193,9 +194,11 @@ export function ClaimRow({
               details
             </button>
           )}
-          <button type="button" className="link" onClick={onTransfer}>
-            {role === 'premises' ? 'move to conclusions' : 'move to premises'}
-          </button>
+          {onTransfer && (
+            <button type="button" className="link" onClick={onTransfer}>
+              {role === 'premises' ? 'move to conclusions' : 'move to premises'}
+            </button>
+          )}
           {!editingFormula && (
             <button type="button" className="link" onClick={openFormula}>
               formula

@@ -22,7 +22,8 @@ interface ClaimSectionProps {
   onRemove(id: string): void;
   onMove(id: string, direction: -1 | 1): void;
   onChangeWording(id: string, pattern: Pattern): void;
-  onTransfer(id: string): void;
+  /** Absent for definitions, which stay in their own list. */
+  onTransfer?(id: string): void;
   onDetails?(id: string): void;
   onAdd(): void;
   addLabel: string;
@@ -80,7 +81,7 @@ export function ClaimSection({
             onRemove={() => onRemove(claim.id)}
             onMove={(direction) => onMove(claim.id, direction)}
             onChangeWording={(pattern) => onChangeWording(claim.id, pattern)}
-            onTransfer={() => onTransfer(claim.id)}
+            onTransfer={onTransfer ? () => onTransfer(claim.id) : undefined}
             onDetails={onDetails ? () => onDetails(claim.id) : undefined}
           />
         ))}

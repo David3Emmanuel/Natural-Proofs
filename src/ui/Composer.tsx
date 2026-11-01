@@ -19,7 +19,7 @@ export interface AddPayload {
 interface ComposerProps {
   open: boolean;
   /** Which list the finished sentence will join. */
-  target: 'premises' | 'conclusions';
+  target: 'definitions' | 'premises' | 'conclusions';
   vocabulary: Vocabulary;
   customPatterns: Pattern[];
   onClose(): void;
@@ -479,8 +479,10 @@ export function Composer({ open, target, vocabulary, customPatterns, onClose, on
         <div className="sheet__body">
           <p className="hint">
             {target === 'conclusions'
-              ? 'This will be added as a conclusion, checked against every premise.'
-              : 'This will be added as a premise.'}
+              ? 'This will be added as a conclusion, checked against every definition and premise.'
+              : target === 'definitions'
+                ? 'This will be added as a definition. It fixes what a word means, rather than saying how the world is.'
+                : 'This will be added as a premise.'}
           </p>
           <button
             type="button"

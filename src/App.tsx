@@ -100,6 +100,9 @@ export default function App() {
 
   const labels = useMemo(() => {
     const map: Record<string, string> = {};
+    state.doc.definitions.forEach((claim, index) => {
+      map[claim.id] = claimLabel('definitions', index);
+    });
     state.doc.premises.forEach((claim, index) => {
       map[claim.id] = claimLabel('premises', index);
     });
@@ -125,11 +128,11 @@ export default function App() {
     if (!focused || focused.check.status !== 'undetermined') return null;
     const positive = focused.check.positive;
     if (positive.status !== 'invalid' || !focused.claim.formula) return null;
-    const signature = collectSignature([...analysis.premiseFormulas, focused.claim.formula]);
-    return suggestAssumptions(analysis.premiseFormulas, focused.claim.formula, positive.models, signature, {
+    const signature = collectSignature([...analysis.theoryFormulas, focused.claim.formula]);
+    return suggestAssumptions(analysis.theoryFormulas, focused.claim.formula, positive.models, signature, {
       maxChecks: 120,
     });
-  }, [focused, analysis.premiseFormulas]);
+  }, [focused, analysis.theoryFormulas]);
 
   const check = (): void => {
     setChecked(true);
@@ -150,9 +153,10 @@ export default function App() {
   };
 
   const changeWording = (id: string, pattern: Pattern): void => {
-    const list: ClaimListId = state.doc.premises.some((claim) => claim.id === id)
-      ? 'premises'
-      : 'conclusions';
+    const list = (['definitions', 'premises', 'conclusions'] as const).find((candidate) =>
+      state.doc[candidate].some((claim) => claim.id === id),
+    );
+    if (!list) return;
     const claim = state.doc[list].find((item) => item.id === id);
     if (!claim?.sentence) return;
     const next = {
@@ -172,6 +176,7 @@ export default function App() {
   };
 
   const transfer = (list: ClaimListId, id: string): void => {
+    if (list === 'definitions') return;
     const to: ClaimListId = list === 'premises' ? 'conclusions' : 'premises';
     dispatch({ type: 'transfer-claim', from: list, to, id });
     if (to === 'conclusions') setFocusedId(id);
@@ -226,7 +231,7 @@ export default function App() {
   const jsonText = (): string =>
     JSON.stringify(
       {
-        version: 3,
+        version: 4,
         doc: state.doc,
         vocabulary: state.vocabulary,
         customPatterns: state.customPatterns,
@@ -237,7 +242,13 @@ export default function App() {
     );
 
   const markdownText = (): string => {
-    const lines = [`# ${state.doc.title}`, '', '## Premises', ''];
+    const lines = [`# ${state.doc.title}`, '', '## Definitions', ''];
+    state.doc.definitions.forEach((claim, index) => {
+      lines.push(`${claimLabel('definitions', index)}. ${claim.text}`);
+      if (claim.formula) lines.push('', `   \`${formulaText(claim.formula, state.vocabulary)}\``, '');
+    });
+    if (state.doc.definitions.length === 0) lines.push('(none)', '');
+    lines.push('## Premises', '');
     state.doc.premises.forEach((claim, index) => {
       lines.push(`${claimLabel('premises', index)}. ${claim.text}`);
       if (claim.formula) lines.push('', `   \`${formulaText(claim.formula, state.vocabulary)}\``, '');
@@ -283,7 +294,7 @@ export default function App() {
     dispatch({
       type: 'load-state',
       state: {
-        doc: { title: 'A new argument', premises: [], conclusions: [] },
+        doc: { title: 'A new argument', definitions: [], premises: [], conclusions: [] },
         vocabulary: { words: {}, constants: {} },
         customPatterns: state.customPatterns,
         showFormulas: state.showFormulas,
@@ -294,7 +305,9 @@ export default function App() {
   };
 
   const isEmpty =
-    state.doc.premises.length === 0 && state.doc.conclusions.length === 0;
+    state.doc.definitions.length === 0 &&
+    state.doc.premises.length === 0 &&
+    state.doc.conclusions.length === 0;
 
   const requestExample = (id: string): void => {
     if (isEmpty) {
@@ -399,6 +412,25 @@ export default function App() {
 
       <main className="workspace">
         <div className="workspace__document">
+          <ClaimSection
+            title="Definitions"
+            list="definitions"
+            claims={state.doc.definitions}
+            showFormulas={state.showFormulas}
+            readings={analysis.readings}
+            duplicates={analysis.duplicates}
+            labels={labels}
+            patterns={patterns}
+            vocabulary={state.vocabulary}
+            onUpdate={(id, patch) => dispatch({ type: 'update-claim', list: 'definitions', id, patch })}
+            onRemove={(id) => dispatch({ type: 'remove-claim', list: 'definitions', id })}
+            onMove={(id, direction) => dispatch({ type: 'move-claim', list: 'definitions', id, direction })}
+            onChangeWording={changeWording}
+            onAdd={() => openComposer('definitions')}
+            addLabel="Add a definition"
+            emptyHint="Optional. A definition fixes what a word means — “a thing is a monarchy exactly when it has a royal family” — rather than saying how the world is."
+          />
+
           <ClaimSection
             title="Premises"
             list="premises"

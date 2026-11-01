@@ -17,11 +17,12 @@ export interface Claim {
   issue?: string;
 }
 
-/** Premises and conclusions are separate lists: a sentence is one or the other. */
-export type ClaimListId = 'premises' | 'conclusions';
+/** Definitions, premises and conclusions are separate lists: a sentence is exactly one. */
+export type ClaimListId = 'definitions' | 'premises' | 'conclusions';
 
 export interface ArgumentDoc {
   title: string;
+  definitions: Claim[];
   premises: Claim[];
   conclusions: Claim[];
 }
@@ -38,7 +39,7 @@ export function newId(prefix = 'c'): string {
 }
 
 export function emptyDocument(): ArgumentDoc {
-  return { title: 'An argument', premises: [], conclusions: [] };
+  return { title: 'An argument', definitions: [], premises: [], conclusions: [] };
 }
 
 export function newClaim(parts: Partial<Claim> = {}): Claim {
@@ -52,25 +53,32 @@ export function newClaim(parts: Partial<Claim> = {}): Claim {
 }
 
 export function claimsOf(doc: ArgumentDoc, list: ClaimListId): Claim[] {
+  if (list === 'definitions') return doc.definitions;
   return list === 'premises' ? doc.premises : doc.conclusions;
 }
 
 export function allClaims(doc: ArgumentDoc): Claim[] {
-  return [...doc.premises, ...doc.conclusions];
+  return [...doc.definitions, ...doc.premises, ...doc.conclusions];
 }
 
 export function withList(doc: ArgumentDoc, list: ClaimListId, claims: Claim[]): ArgumentDoc {
+  if (list === 'definitions') return { ...doc, definitions: claims };
   return list === 'premises' ? { ...doc, premises: claims } : { ...doc, conclusions: claims };
 }
 
-export function premiseFormulas(doc: ArgumentDoc): Formula[] {
-  return doc.premises
+/**
+ * Everything the checker assumes: the definitions fix the words, the premises
+ * make the claims. Both enter the theory; only the premises are assertions.
+ */
+export function theoryFormulas(doc: ArgumentDoc): Formula[] {
+  return [...doc.definitions, ...doc.premises]
     .map((claim) => claim.formula)
     .filter((formula): formula is Formula => Boolean(formula));
 }
 
-/** How a claim is labelled in the interface: 1..n for premises, C1..Cn for conclusions. */
+/** How a claim is labelled in the interface: D1.., 1.., C1.. */
 export function claimLabel(list: ClaimListId, index: number): string {
+  if (list === 'definitions') return `D${index + 1}`;
   return list === 'premises' ? `${index + 1}` : `C${index + 1}`;
 }
 

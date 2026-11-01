@@ -38,8 +38,10 @@ formalized argument.
    determined**, shows one situation where the conclusion holds and one where it fails, and
    suggests *Every man is mortal*. Press **Add as a premise** and it is settled again.
 
-Premises and conclusions are separate lists. **move to conclusions** and **move to premises** move a
-sentence across; the answer for each conclusion is shown next to it and explained in the rail.
+Definitions, premises and conclusions are separate lists. A definition fixes what a word means
+rather than asserting something about the world, and the checker uses it alongside the premises.
+Premises and conclusions move between each other with **move to …**; a definition stays in its
+own list.
 
 Every example in the *Examples…* menu is a starting point; the one called *Socrates, one premise
 short* is the walkthrough above with the middle step skipped.
