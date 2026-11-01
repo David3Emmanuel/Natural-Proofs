@@ -139,6 +139,12 @@ h3 {
   background: var(--unknown-soft);
 }
 
+.status--setup {
+  color: var(--invalid);
+  border-color: color-mix(in srgb, var(--invalid) 45%, transparent);
+  background: transparent;
+}
+
 .toolbar__title {
   flex: 1 1 14rem;
   min-width: 10rem;
@@ -843,6 +849,14 @@ h3 {
 
 .sheet--wide {
   width: min(52rem, 100%);
+}
+
+.sheet--confirm {
+  width: min(27rem, 100%);
+}
+
+.sheet--confirm .sheet__body {
+  padding-top: 0.4rem;
 }
 
 .sheet__head {

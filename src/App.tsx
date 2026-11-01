@@ -5,6 +5,7 @@ import type { Pattern } from './surface/patterns';
 import { matchSurface } from './surface/match';
 import type { AddPayload } from './ui/Composer';
 import { Composer } from './ui/Composer';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ClaimList } from './ui/ClaimList';
 import { Toolbar } from './ui/Toolbar';
 import { VerdictPanel } from './ui/VerdictPanel';
@@ -23,14 +24,25 @@ import { formulaText, phraseBook } from './state/vocabulary';
 
 type Overlay = 'none' | 'composer' | 'words' | 'help';
 
+/** An action that would replace the document, waiting for confirmation. */
+type PendingAction =
+  | { kind: 'example'; id: string }
+  | { kind: 'import'; file: File }
+  | { kind: 'new' };
+
 function download(filename: string, text: string, type: string): void {
   const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  // Some browsers ignore a click on a detached anchor, and revoking the URL in
+  // the same tick can cancel the download. Attach it, click, then revoke later.
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function safeName(title: string): string {
@@ -45,6 +57,7 @@ export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
   const [analysisInput, setAnalysisInput] = useState(state);
   const [overlay, setOverlay] = useState<Overlay>('none');
+  const [pending, setPending] = useState<PendingAction | null>(null);
   const [checked, setChecked] = useState(false);
   const railRef = useRef<HTMLElement>(null);
 
@@ -77,7 +90,10 @@ export default function App() {
         event.preventDefault();
         check();
       }
-      if (event.key === 'Escape') setOverlay('none');
+      if (event.key === 'Escape') {
+        setOverlay('none');
+        setPending(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -215,11 +231,80 @@ export default function App() {
     }
   };
 
-  const status: 'none' | 'valid' | 'invalid' | 'unknown' | 'warn' = !analysis.verdict
-    ? 'none'
-    : analysis.verdict.status === 'inconsistent'
-      ? 'warn'
-      : analysis.verdict.status;
+  const startNewArgument = (): void => {
+    dispatch({
+      type: 'load-state',
+      state: {
+        doc: { title: 'A new argument', claims: [], conclusionId: null },
+        vocabulary: { words: {}, constants: {} },
+        customPatterns: state.customPatterns,
+        showFormulas: state.showFormulas,
+      },
+    });
+    setOverlay('none');
+  };
+
+  const requestExample = (id: string): void => {
+    if (state.doc.claims.length === 0) {
+      dispatch({ type: 'load-example', id });
+      return;
+    }
+    setPending({ kind: 'example', id });
+  };
+
+  const requestImport = (file: File): void => {
+    if (state.doc.claims.length === 0) {
+      void importJson(file);
+      return;
+    }
+    setPending({ kind: 'import', file });
+  };
+
+  const requestNew = (): void => {
+    if (state.doc.claims.length === 0) {
+      startNewArgument();
+      return;
+    }
+    setPending({ kind: 'new' });
+  };
+
+  const confirmPending = (): void => {
+    const action = pending;
+    setPending(null);
+    if (!action) return;
+    if (action.kind === 'example') dispatch({ type: 'load-example', id: action.id });
+    else if (action.kind === 'import') void importJson(action.file);
+    else startNewArgument();
+  };
+
+  const status: 'none' | 'valid' | 'invalid' | 'unknown' | 'warn' | 'setup' =
+    state.doc.claims.length === 0
+      ? 'none'
+      : !analysis.verdict
+        ? 'setup'
+        : analysis.verdict.status === 'inconsistent'
+          ? 'warn'
+          : analysis.verdict.status;
+
+  const pendingCopy = pending
+    ? pending.kind === 'example'
+      ? {
+          title: 'Replace this argument?',
+          body: 'Loading an example replaces the argument and its words. Save a copy first if you want to keep them.',
+          confirm: 'Replace',
+        }
+      : pending.kind === 'import'
+        ? {
+            title: 'Open another file?',
+            body: 'Opening a file replaces the argument and its words. Save a copy first if you want to keep them.',
+            confirm: 'Open it',
+          }
+        : {
+            title: 'Start a new argument?',
+            body: 'Starting again clears the argument and its words. Save a copy first if you want to keep them.',
+            confirm: 'Start new',
+          }
+    : null;
 
   const verdict = analysis.verdict;
   const showModels = verdict?.status === 'invalid';
@@ -235,10 +320,11 @@ export default function App() {
         onCheck={check}
         onVocabulary={() => setOverlay('words')}
         onHelp={() => setOverlay('help')}
-        onExample={(id) => dispatch({ type: 'load-example', id })}
+        onNew={requestNew}
+        onExample={requestExample}
         onExportJson={exportJson}
         onExportMarkdown={exportMarkdown}
-        onImport={(file) => void importJson(file)}
+        onImport={requestImport}
       />
 
       <main className="workspace">
@@ -318,6 +404,17 @@ export default function App() {
       />
 
       <HelpDrawer open={overlay === 'help'} onClose={() => setOverlay('none')} />
+
+      {pendingCopy && (
+        <ConfirmDialog
+          open
+          title={pendingCopy.title}
+          body={pendingCopy.body}
+          confirmLabel={pendingCopy.confirm}
+          onConfirm={confirmPending}
+          onCancel={() => setPending(null)}
+        />
+      )}
     </div>
   );
 }

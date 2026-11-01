@@ -25,6 +25,7 @@ describe('the argument editor', () => {
     const user = userEvent.setup();
     render(<App />);
     await user.selectOptions(screen.getByLabelText('Open an example'), 'socrates-gap');
+    await user.click(await screen.findByRole('button', { name: 'Replace' }));
     expect(await screen.findByRole('heading', { name: 'It does not follow.' })).toBeTruthy();
     expect(screen.getByText('A situation where the premises hold and the conclusion fails')).toBeTruthy();
     expect(screen.getByText('What the argument is taking for granted')).toBeTruthy();
@@ -34,12 +35,36 @@ describe('the argument editor', () => {
     const user = userEvent.setup();
     render(<App />);
     await user.selectOptions(screen.getByLabelText('Open an example'), 'socrates-gap');
+    await user.click(await screen.findByRole('button', { name: 'Replace' }));
     await screen.findByRole('heading', { name: 'It does not follow.' });
     const [first] = screen.getAllByRole('button', { name: 'Add as a premise' });
     expect(first).toBeTruthy();
     await user.click(first);
     expect(await screen.findByRole('heading', { name: 'It follows.' })).toBeTruthy();
     expect(claimTexts()).toHaveLength(3);
+  });
+
+  it('starts a new, empty argument after asking', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a new argument?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Start new' }));
+
+    expect(claimTexts()).toHaveLength(0);
+    expect(screen.getByText('not checked')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Not ready yet' })).toBeTruthy();
+  });
+
+  it('leaves the argument alone when the new-argument prompt is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a new argument?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep this one' }));
+
+    expect(claimTexts()).toHaveLength(3);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('builds a sentence from shapes and words without any symbols', async () => {

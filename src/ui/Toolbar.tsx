@@ -3,13 +3,14 @@ import { EXAMPLES } from '../state/examples';
 
 interface ToolbarProps {
   title: string;
-  status: 'none' | 'valid' | 'invalid' | 'unknown' | 'warn';
+  status: 'none' | 'valid' | 'invalid' | 'unknown' | 'warn' | 'setup';
   showFormulas: boolean;
   onTitle(value: string): void;
   onToggleFormulas(): void;
   onCheck(): void;
   onVocabulary(): void;
   onHelp(): void;
+  onNew(): void;
   onExample(id: string): void;
   onExportJson(): void;
   onExportMarkdown(): void;
@@ -22,6 +23,7 @@ const STATUS_LABEL: Record<ToolbarProps['status'], string> = {
   invalid: 'does not follow',
   unknown: 'undetermined',
   warn: 'premises conflict',
+  setup: 'needs attention',
 };
 
 export function Toolbar({
@@ -33,6 +35,7 @@ export function Toolbar({
   onCheck,
   onVocabulary,
   onHelp,
+  onNew,
   onExample,
   onExportJson,
   onExportMarkdown,
@@ -59,6 +62,9 @@ export function Toolbar({
       <nav className="toolbar__actions" aria-label="Actions">
         <button type="button" className="button button--primary" onClick={onCheck}>
           Check
+        </button>
+        <button type="button" className="button button--ghost" onClick={onNew}>
+          New
         </button>
         <select
           className="toolbar__examples"
