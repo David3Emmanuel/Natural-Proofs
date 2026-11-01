@@ -90,6 +90,8 @@ export function ConclusionRail({
         </nav>
       )}
 
+      <VerdictPanel check={focused.check} label={label} />
+
       {assumptions && (
         <AssumptionCards
           assumptions={assumptions}
@@ -98,8 +100,6 @@ export function ConclusionRail({
           onAddBoth={onAddAssumptionPair}
         />
       )}
-
-      <VerdictPanel check={focused.check} label={label} />
 
       {focused.check.status === 'undetermined' && (
         <>
