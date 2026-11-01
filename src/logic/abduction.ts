@@ -1,0 +1,241 @@
+import type { Formula, Signature } from './ast';
+import { All, And, Atom, EQ, Exists, Impl, Not, V, countNodes, formulaKey } from './ast';
+import type { Model } from './model';
+import { evaluate } from './eval';
+import { checkArgument } from './entailment';
+import type { CheckOptions } from './entailment';
+
+export type SuggestionKind = 'universal' | 'existential' | 'ground';
+
+export interface Suggestion {
+  formula: Formula;
+  kind: SuggestionKind;
+  /** How many of the shown countermodels this premise rules out. */
+  blocks: number;
+  score: number;
+}
+
+export interface AbductionOptions extends CheckOptions {
+  maxCandidates?: number;
+  maxChecks?: number;
+  maxPairs?: number;
+}
+
+export interface AbductionResult {
+  singles: Suggestion[];
+  pairs: Suggestion[][];
+  /** Candidate premises that would make the premises inconsistent. */
+  contradictions: Formula[];
+  exhausted: boolean;
+  checked: number;
+}
+
+const X = V('x');
+
+/** Candidate suppressed premises, drawn only from the argument's own words. */
+export function generateCandidates(signature: Signature, maxCandidates = 400): Formula[] {
+  const unary = [...signature.preds.entries()]
+    .filter(([pred, arity]) => pred !== EQ && arity === 1)
+    .map(([pred]) => pred);
+  const consts = [...signature.consts].sort();
+  const out: Formula[] = [];
+  const seen = new Set<string>();
+  const push = (f: Formula): void => {
+    if (out.length >= maxCandidates) return;
+    const key = formulaKey(f);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(f);
+  };
+
+  for (const pred of unary) {
+    push(Atom(pred, [X]));
+    push(Not(Atom(pred, [X])));
+    push(Exists('x', Atom(pred, [X])));
+    for (const other of unary) {
+      if (other === pred) continue;
+      push(All('x', Impl(Atom(pred, [X]), Atom(other, [X]))));
+      push(Exists('x', And(Atom(pred, [X]), Atom(other, [X]))));
+    }
+  }
+
+  for (const pred of unary) {
+    for (const name of consts) {
+      push(Atom(pred, [{ kind: 'const', name }]));
+      push(Not(Atom(pred, [{ kind: 'const', name }])));
+    }
+  }
+
+  for (const name of consts) {
+    for (const left of unary) {
+      for (const right of unary) {
+        if (left === right) continue;
+        push(
+          Impl(Atom(left, [{ kind: 'const', name }]), Atom(right, [{ kind: 'const', name }])),
+        );
+      }
+    }
+  }
+
+  return out;
+}
+
+function kindOf(f: Formula): SuggestionKind {
+  if (f.kind === 'all' || f.kind === 'exists') return f.kind === 'all' ? 'universal' : 'existential';
+  return 'ground';
+}
+
+/**
+ * A general statement is what an argument usually takes for granted; a premise
+ * that only names the individuals in front of us is a technicality, and should
+ * not be offered first.
+ */
+function kindBonus(kind: SuggestionKind): number {
+  if (kind === 'universal') return 4;
+  if (kind === 'existential') return 2;
+  return 0;
+}
+
+/**
+ * Suggest premises that would close the argument. Every suggestion is tested by
+ * a full validity check of premises + suggestion; the countermodels are used
+ * only to order the list and to explain why a suggestion matters.
+ */
+export function suggestAssumptions(
+  premises: Formula[],
+  conclusion: Formula,
+  models: Model[],
+  signature: Signature,
+  opts: AbductionOptions = {},
+): AbductionResult {
+  const maxCandidates = opts.maxCandidates ?? 400;
+  const maxChecks = opts.maxChecks ?? 250;
+  const maxPairs = opts.maxPairs ?? 6;
+
+  if (models.length === 0) {
+    return { singles: [], pairs: [], contradictions: [], exhausted: false, checked: 0 };
+  }
+
+  const conclusionKey = formulaKey(conclusion);
+  const conclusionPreds = new Set<string>();
+  collectPreds(conclusion, conclusionPreds);
+
+  const candidates = generateCandidates(signature, maxCandidates);
+  const scored: Array<{ formula: Formula; blocks: number; size: number; relevant: boolean }> = [];
+  for (const candidate of candidates) {
+    let blocks = 0;
+    for (const model of models) {
+      if (!evaluate(candidate, model)) blocks += 1;
+    }
+    if (blocks === 0) continue;
+    const preds = new Set<string>();
+    collectPreds(candidate, preds);
+    const relevant = [...preds].some((p) => conclusionPreds.has(p));
+    scored.push({ formula: candidate, blocks, size: countNodes(candidate), relevant });
+  }
+
+  scored.sort((a, b) => {
+    if (b.blocks !== a.blocks) return b.blocks - a.blocks;
+    if (a.size !== b.size) return a.size - b.size;
+    return Number(b.relevant) - Number(a.relevant);
+  });
+
+  const singles: Suggestion[] = [];
+  const contradictions: Formula[] = [];
+  const nearMisses: Suggestion[] = [];
+  let checked = 0;
+  let exhausted = false;
+
+  for (const candidate of scored) {
+    if (checked >= maxChecks) {
+      exhausted = true;
+      break;
+    }
+    checked += 1;
+    const verdict = checkArgument([...premises, candidate.formula], conclusion, opts);
+    if (verdict.status === 'valid') {
+      if (formulaKey(candidate.formula) === conclusionKey) continue;
+      const kind = kindOf(candidate.formula);
+      singles.push({
+        formula: candidate.formula,
+        kind,
+        blocks: candidate.blocks,
+        score:
+          candidate.blocks * 10 -
+          candidate.size +
+          (candidate.relevant ? 3 : 0) +
+          kindBonus(kind),
+      });
+    } else if (verdict.status === 'inconsistent') {
+      contradictions.push(candidate.formula);
+    } else if (verdict.status === 'invalid') {
+      const kind = kindOf(candidate.formula);
+      nearMisses.push({
+        formula: candidate.formula,
+        kind,
+        blocks: candidate.blocks,
+        score: candidate.blocks * 10 - candidate.size + kindBonus(kind),
+      });
+    }
+  }
+
+  singles.sort((a, b) => b.score - a.score);
+  const pairs: Suggestion[][] = [];
+  if (singles.length === 0 && nearMisses.length > 0) {
+    const shortlist = nearMisses.slice(0, maxPairs);
+    outer: for (let i = 0; i < shortlist.length; i += 1) {
+      for (let j = i + 1; j < shortlist.length; j += 1) {
+        if (checked >= maxChecks) {
+          exhausted = true;
+          break outer;
+        }
+        checked += 1;
+        const verdict = checkArgument(
+          [...premises, shortlist[i].formula, shortlist[j].formula],
+          conclusion,
+          opts,
+        );
+        if (verdict.status === 'valid') {
+          pairs.push([shortlist[i], shortlist[j]]);
+        }
+      }
+    }
+  }
+
+  // A premise about one named individual is a special case of a general one.
+  // When both close the argument, show the general statement rather than the
+  // special case, and keep the ground one only when it is the only option.
+  const shown = singles.some((suggestion) => suggestion.kind === 'universal')
+    ? singles.filter((suggestion) => suggestion.kind !== 'ground')
+    : singles;
+
+  return {
+    singles: shown.slice(0, 6),
+    pairs: pairs.slice(0, 3),
+    contradictions: contradictions.slice(0, 4),
+    exhausted,
+    checked,
+  };
+}
+
+function collectPreds(f: Formula, acc: Set<string>): void {
+  switch (f.kind) {
+    case 'atom':
+      if (f.pred !== EQ) acc.add(f.pred);
+      return;
+    case 'not':
+      collectPreds(f.f, acc);
+      return;
+    case 'and':
+    case 'or':
+    case 'impl':
+    case 'iff':
+      collectPreds(f.l, acc);
+      collectPreds(f.r, acc);
+      return;
+    case 'all':
+    case 'exists':
+      collectPreds(f.f, acc);
+      return;
+  }
+}
