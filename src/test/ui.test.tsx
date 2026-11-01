@@ -254,6 +254,29 @@ describe('the argument editor', () => {
     expect(screen.getByText('man(Priya)')).toBeTruthy();
   });
 
+  it('shows the saved text so it can be copied without a download', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const jsonDialog = await screen.findByRole('dialog', { name: 'Save a copy' });
+    const json = (within(jsonDialog).getByLabelText('Save a copy text') as HTMLTextAreaElement).value;
+    expect(json).toContain('"version": 2');
+    expect(json).toContain('Every man is mortal.');
+
+    await user.click(within(jsonDialog).getByRole('button', { name: 'Copy' }));
+    expect(within(jsonDialog).getByText(/Copied to the clipboard|press Ctrl\+C/)).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Save a copy' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'markdown' }));
+    const markdownDialog = await screen.findByRole('dialog', { name: 'Markdown copy' });
+    const markdown = (within(markdownDialog).getByLabelText('Markdown copy text') as HTMLTextAreaElement)
+      .value;
+    expect(markdown).toContain('∴ Socrates is mortal.');
+    expect(markdown).toContain('**It follows.**');
+  });
+
   it('marks text as the conclusion when asked', async () => {
     const user = userEvent.setup();
     render(<App />);

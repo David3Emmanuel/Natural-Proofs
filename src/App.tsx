@@ -6,6 +6,8 @@ import { matchSurface } from './surface/match';
 import type { AddPayload } from './ui/Composer';
 import { Composer } from './ui/Composer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ExportDialog } from './ui/ExportDialog';
+import { safeName } from './ui/download';
 import { ClaimList } from './ui/ClaimList';
 import { Toolbar } from './ui/Toolbar';
 import { VerdictPanel } from './ui/VerdictPanel';
@@ -30,34 +32,12 @@ type PendingAction =
   | { kind: 'import'; file: File }
   | { kind: 'new' };
 
-function download(filename: string, text: string, type: string): void {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.rel = 'noopener';
-  // Some browsers ignore a click on a detached anchor, and revoking the URL in
-  // the same tick can cancel the download. Attach it, click, then revoke later.
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function safeName(title: string): string {
-  const cleaned = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return cleaned || 'argument';
-}
-
 export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
   const [analysisInput, setAnalysisInput] = useState(state);
   const [overlay, setOverlay] = useState<Overlay>('none');
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [exportKind, setExportKind] = useState<'json' | 'markdown' | null>(null);
   const [checked, setChecked] = useState(false);
   const railRef = useRef<HTMLElement>(null);
 
@@ -93,6 +73,7 @@ export default function App() {
       if (event.key === 'Escape') {
         setOverlay('none');
         setPending(null);
+        setExportKind(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -169,25 +150,20 @@ export default function App() {
     setChecked(true);
   };
 
-  const exportJson = (): void => {
-    download(
-      `${safeName(state.doc.title)}.json`,
-      JSON.stringify(
-        {
-          version: 2,
-          doc: state.doc,
-          vocabulary: state.vocabulary,
-          customPatterns: state.customPatterns,
-          showFormulas: state.showFormulas,
-        },
-        null,
-        2,
-      ),
-      'application/json',
+  const jsonText = (): string =>
+    JSON.stringify(
+      {
+        version: 2,
+        doc: state.doc,
+        vocabulary: state.vocabulary,
+        customPatterns: state.customPatterns,
+        showFormulas: state.showFormulas,
+      },
+      null,
+      2,
     );
-  };
 
-  const exportMarkdown = (): void => {
+  const markdownText = (): string => {
     const lines = [`# ${state.doc.title}`, ''];
     state.doc.claims.forEach((claim, index) => {
       const marker = claim.id === state.doc.conclusionId ? '∴' : `${index + 1}.`;
@@ -204,7 +180,7 @@ export default function App() {
       } as const;
       lines.push('', `**${words[verdict.status]}**`);
     }
-    download(`${safeName(state.doc.title)}.md`, lines.join('\n'), 'text/markdown');
+    return `${lines.join('\n')}\n`;
   };
 
   const importJson = async (file: File): Promise<void> => {
@@ -322,8 +298,8 @@ export default function App() {
         onHelp={() => setOverlay('help')}
         onNew={requestNew}
         onExample={requestExample}
-        onExportJson={exportJson}
-        onExportMarkdown={exportMarkdown}
+        onExportJson={() => setExportKind('json')}
+        onExportMarkdown={() => setExportKind('markdown')}
         onImport={requestImport}
       />
 
@@ -404,6 +380,17 @@ export default function App() {
       />
 
       <HelpDrawer open={overlay === 'help'} onClose={() => setOverlay('none')} />
+
+      {exportKind && (
+        <ExportDialog
+          open
+          title={exportKind === 'json' ? 'Save a copy' : 'Markdown copy'}
+          filename={`${safeName(state.doc.title)}.${exportKind === 'json' ? 'json' : 'md'}`}
+          mime={exportKind === 'json' ? 'application/json' : 'text/markdown'}
+          content={exportKind === 'json' ? jsonText() : markdownText()}
+          onClose={() => setExportKind(null)}
+        />
+      )}
 
       {pendingCopy && (
         <ConfirmDialog
