@@ -1,8 +1,7 @@
 /** Shared vocabulary and surface types. Kept separate so that the logic layer
  * can describe formulas without depending on the app state. */
 
-export type RoleId = 'A' | 'B' | 'C' | 'D' | 'R' | 'P' | 'Q';
-
+/** Legacy sentence shapes, kept only for reading documents saved before version 6. */
 export type ShapeId =
   | 'predication'
   | 'relation'
@@ -22,17 +21,6 @@ export type ShapeId =
   | 'disjunction'
   | 'conditional'
   | 'biconditional';
-
-export type RoleKind = 'word' | 'word2' | 'constant' | 'claim';
-
-export interface RoleSpec {
-  id: RoleId;
-  kind: RoleKind;
-  /** Plain-language prompt: "the thing described", "the property", … */
-  prompt: string;
-  /** For a word role: is it a kind ("man") or a predicate phrase ("is mortal")? */
-  form?: 'kind' | 'predicate';
-}
 
 /**
  * How a vocabulary word reads. `one` is the whole phrase used after a singular
@@ -60,44 +48,47 @@ export interface Vocabulary {
   constants: Record<string, NamedThing>;
 }
 
-export type Fills = Record<string, string>;
+/**
+ * A term in a sentence: a name, a variable bound by a quantifier, or a noun
+ * phrase with its own quantifier and an optional restriction.
+ */
+export type Term =
+  | { kind: 'name'; symbol: string }
+  | { kind: 'var'; name: string }
+  | {
+      kind: 'np';
+      quantifier: 'every' | 'some' | 'no';
+      variable: string;
+      /** Restriction over the variable: "man", "who is depressed". */
+      where?: Predicate;
+      wording?: string;
+    };
 
 /**
- * A sentence is a tree: a shape with its blanks filled by words, names, or
- * further sentences. Compound sentences hold their parts here rather than
- * pointing at other claims, so a part never becomes an assertion.
+ * A predicate phrase over the subject: a word (with any objects), or
+ * not/and/or over predicates. Its first argument is always the subject.
  */
-export interface Sentence {
-  shape: ShapeId;
-  patternId: string;
-  template: string;
-  negated?: boolean;
-  fills: Record<string, SentenceFill>;
-}
+export type Predicate =
+  | {
+      kind: 'atom';
+      pred: string;
+      objects: Term[];
+      /** For a two-place word: the subject is the patient ("is known by"). */
+      passive?: boolean;
+      wording?: string;
+    }
+  | { kind: 'not'; inner: Predicate; wording?: string }
+  | { kind: 'and' | 'or'; left: Predicate; right: Predicate; wording?: string };
 
-/** One way of being, optionally denied: "not mortal". */
-export interface ConditionClause {
-  symbol: string;
-  negated?: boolean;
-}
-
-/** One or more ways of being, joined by one connective: "mortal and Greek". */
-export interface Condition {
-  connective: 'and' | 'or';
-  clauses: ConditionClause[];
-}
-
-export type SentenceFill = string | Sentence | Condition;
-
-/** A condition fill is an object with a connective; a sentence has a shape. */
-export function isCondition(fill: SentenceFill): fill is Condition {
-  return (
-    typeof fill === 'object' &&
-    fill !== null &&
-    'connective' in fill &&
-    Array.isArray((fill as Condition).clauses)
-  );
-}
+/**
+ * A sentence: subject and predicate, a definition, or a connective between
+ * sentences. `wording` names the phrasing used for this node.
+ */
+export type Sentence =
+  | { kind: 'predication'; subject: Term; predicate: Predicate; wording?: string }
+  | { kind: 'definition'; defined: string; variable: string; body: Predicate; wording?: string }
+  | { kind: 'not'; inner: Sentence; wording?: string }
+  | { kind: 'and' | 'or' | 'impl' | 'iff'; left: Sentence; right: Sentence; wording?: string };
 
 /** A phrase "book": what the describer needs in order to read a formula aloud. */
 export interface PhraseBook {

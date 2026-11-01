@@ -1668,3 +1668,83 @@ input.pattern-row__template {
   font-size: 0.74rem;
   color: var(--ink-soft);
 }
+
+/* The sentence builder */
+.builder-preview {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  margin: 0.85rem 0 1rem;
+}
+
+.builder-preview__text {
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.45;
+  margin: 0 0 0.4rem;
+}
+
+.builder-preview__text:last-child {
+  margin-bottom: 0;
+}
+
+.composer__starter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.sentence-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.joined-sentence {
+  border-left: 2px solid var(--rule);
+  padding-left: 0.9rem;
+}
+
+.predicate-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.atom-fields,
+.term-editor,
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.object-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex-basis: 100%;
+}
+
+.wording-list--inline {
+  margin-top: 0.35rem;
+}
+
+.connective {
+  align-self: flex-start;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 0.35rem 0.5rem;
+}

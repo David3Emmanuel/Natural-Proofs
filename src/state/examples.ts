@@ -1,10 +1,7 @@
-import type { Vocabulary, Word } from '../types';
+import type { Predicate, Sentence, Term, Vocabulary, Word } from '../types';
 import type { Claim, ArgumentDoc } from './argument';
-import { newClaim } from './argument';
-import { materialize } from './argument';
+import { newClaim, materialize } from './argument';
 import { createWord, withPhrasing } from './vocabulary';
-import { SEED_PATTERNS } from '../surface/patterns';
-import type { ShapeId } from '../types';
 
 export interface Example {
   id: string;
@@ -35,12 +32,20 @@ function vocabularyFrom(words: WordSpec[], things: Array<{ symbol: string; name:
   return vocabulary;
 }
 
-interface ClaimSpec {
-  id: string;
-  shape: ShapeId;
-  patternId: string;
-  fills: Record<string, string>;
-}
+const name = (symbol: string): Term => ({ kind: 'name', symbol });
+const np = (quantifier: 'every' | 'some' | 'no', variable: string, where?: Predicate): Term => ({
+  kind: 'np',
+  quantifier,
+  variable,
+  where,
+});
+const atom = (pred: string, objects: Term[] = []): Predicate => ({ kind: 'atom', pred, objects });
+const predication = (subject: Term, predicate: Predicate, wording?: string): Sentence => ({
+  kind: 'predication',
+  subject,
+  predicate,
+  wording,
+});
 
 /** The example specs list premises first and the conclusion last. */
 function documentWith(title: string, claims: Claim[], conclusionId: string): ArgumentDoc {
@@ -52,19 +57,15 @@ function documentWith(title: string, claims: Claim[], conclusionId: string): Arg
   };
 }
 
+interface ClaimSpec {
+  id: string;
+  sentence: Sentence;
+}
+
 function claimsFrom(vocabulary: Vocabulary, specs: ClaimSpec[]): Claim[] {
   const claims: Claim[] = [];
   for (const spec of specs) {
-    const pattern = SEED_PATTERNS.find((p) => p.id === spec.patternId);
-    if (!pattern) throw new Error(`example uses unknown pattern ${spec.patternId}`);
-    const sentence = {
-      shape: spec.shape,
-      patternId: pattern.id,
-      template: pattern.template,
-      negated: pattern.negated,
-      fills: spec.fills,
-    };
-    const result = materialize(sentence, vocabulary);
+    const result = materialize(spec.sentence, vocabulary);
     if ('error' in result) throw new Error(`example could not be built: ${result.error}`);
     claims.push(
       newClaim({
@@ -72,7 +73,7 @@ function claimsFrom(vocabulary: Vocabulary, specs: ClaimSpec[]): Claim[] {
         text: result.text,
         formula: result.formula,
         source: 'built',
-        sentence,
+        sentence: spec.sentence,
       }),
     );
   }
@@ -93,9 +94,9 @@ export const EXAMPLES: Example[] = [
         [{ symbol: 'socrates', name: 'Socrates' }],
       );
       const claims = claimsFrom(vocabulary, [
-        { id: 'c1', shape: 'universal', patternId: 'u.every', fills: { A: 'Man', B: 'Mortal' } },
-        { id: 'c2', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Man' } },
-        { id: 'c3', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Mortal' } },
+        { id: 'c1', sentence: predication(np('every', 'x', atom('Man')), atom('Mortal')) },
+        { id: 'c2', sentence: predication(name('socrates'), atom('Man')) },
+        { id: 'c3', sentence: predication(name('socrates'), atom('Mortal')) },
       ]);
       return { doc: documentWith('Socrates is mortal', claims, 'c3'), vocabulary };
     },
@@ -113,8 +114,8 @@ export const EXAMPLES: Example[] = [
         [{ symbol: 'socrates', name: 'Socrates' }],
       );
       const claims = claimsFrom(vocabulary, [
-        { id: 'c1', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Man' } },
-        { id: 'c2', shape: 'predication', patternId: 'p.one', fills: { C: 'socrates', A: 'Mortal' } },
+        { id: 'c1', sentence: predication(name('socrates'), atom('Man')) },
+        { id: 'c2', sentence: predication(name('socrates'), atom('Mortal')) },
       ]);
       return { doc: documentWith('Socrates is mortal', claims, 'c2'), vocabulary };
     },
@@ -133,9 +134,9 @@ export const EXAMPLES: Example[] = [
         [],
       );
       const claims = claimsFrom(vocabulary, [
-        { id: 'c1', shape: 'universal', patternId: 'u.every', fills: { A: 'Greek', B: 'Man' } },
-        { id: 'c2', shape: 'universal', patternId: 'u.every', fills: { A: 'Man', B: 'Mortal' } },
-        { id: 'c3', shape: 'universal', patternId: 'u.every', fills: { A: 'Greek', B: 'Mortal' } },
+        { id: 'c1', sentence: predication(np('every', 'x', atom('Greek')), atom('Man')) },
+        { id: 'c2', sentence: predication(np('every', 'x', atom('Man')), atom('Mortal')) },
+        { id: 'c3', sentence: predication(np('every', 'x', atom('Greek')), atom('Mortal')) },
       ]);
       return { doc: documentWith('Greeks, men and mortals', claims, 'c3'), vocabulary };
     },
@@ -155,22 +156,10 @@ export const EXAMPLES: Example[] = [
       const claims = claimsFrom(vocabulary, [
         {
           id: 'c1',
-          shape: 'identity',
-          patternId: 'i.same',
-          fills: { C: 'morningStar', D: 'eveningStar' },
+          sentence: predication(name('morningStar'), atom('=', [name('eveningStar')])),
         },
-        {
-          id: 'c2',
-          shape: 'predication',
-          patternId: 'p.one',
-          fills: { C: 'morningStar', A: 'Bright' },
-        },
-        {
-          id: 'c3',
-          shape: 'predication',
-          patternId: 'p.one',
-          fills: { C: 'eveningStar', A: 'Bright' },
-        },
+        { id: 'c2', sentence: predication(name('morningStar'), atom('Bright')) },
+        { id: 'c3', sentence: predication(name('eveningStar'), atom('Bright')) },
       ]);
       return { doc: documentWith('The morning star', claims, 'c3'), vocabulary };
     },

@@ -1,15 +1,13 @@
 import type { ShapeId, Vocabulary } from '../types';
 import type { ArgumentDoc, Claim } from './argument';
-import type { Pattern } from '../surface/patterns';
-import { SHAPES } from '../logic/shapes';
+import { convertLegacy, type LegacySentence } from './legacy';
 
 export const STORAGE_KEY = 'natural-proofs:v1';
 
 export interface PersistedState {
-  version: 5;
+  version: 6;
   doc: ArgumentDoc;
   vocabulary: Vocabulary;
-  customPatterns: Pattern[];
   showFormulas: boolean;
 }
 
@@ -37,29 +35,26 @@ interface StoredDoc {
 }
 
 /**
- * Documents saved before sentences became trees stored their wording on a flat
- * `surface`, with compound parts referring to other claims by id. A claim that
- * refers to another claim cannot be nested without those claims, so its wording
- * is dropped and the formula and text are kept.
+ * Sentences saved before version 6 are shapes; they are converted to the tree.
+ * A sentence that cannot be converted keeps its text and formula and becomes a
+ * raw claim, so no document loses its argument.
  */
 function migrateClaim(stored: StoredClaim): Claim {
   const { surface, ...rest } = stored;
   const claim = rest as Claim;
-  if (!surface) return claim;
-  const shape = SHAPES[surface.shape];
-  if (!shape) return claim;
-  const claimRoles = shape.roles.filter((role) => role.kind === 'claim').map((role) => role.id);
-  if (claimRoles.some((role) => typeof surface.fills?.[role] === 'string')) return claim;
-  return {
-    ...claim,
-    sentence: {
-      shape: surface.shape,
-      patternId: surface.patternId,
-      template: surface.template,
-      negated: surface.negated,
-      fills: surface.fills,
-    },
-  };
+  if (surface) {
+    const converted = convertLegacy(surface as LegacySentence);
+    if (converted) return { ...claim, sentence: converted };
+    return claim;
+  }
+  const sentence = claim.sentence as (LegacySentence | undefined) | undefined;
+  if (sentence && typeof sentence === 'object' && 'shape' in sentence) {
+    const converted = convertLegacy(sentence as LegacySentence);
+    if (converted) return { ...claim, sentence: converted };
+    const { sentence: _drop, ...raw } = claim;
+    return raw;
+  }
+  return claim;
 }
 
 /**
@@ -101,7 +96,7 @@ export function normalizeDoc(raw: StoredDoc): ArgumentDoc | null {
 
 export function saveState(state: Omit<PersistedState, 'version'>): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 5, ...state }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 6, ...state }));
   } catch {
     // Storage can be full or blocked; losing the autosave is not worth an error.
   }
@@ -119,7 +114,6 @@ export function loadState(): PersistedState | null {
     const parsed = JSON.parse(raw) as {
       doc?: StoredDoc;
       vocabulary?: Vocabulary;
-      customPatterns?: unknown;
       showFormulas?: unknown;
     };
     if (!parsed.doc) return null;
@@ -127,10 +121,9 @@ export function loadState(): PersistedState | null {
     const doc = normalizeDoc(parsed.doc);
     if (!doc) return null;
     return {
-      version: 5,
+      version: 6,
       doc,
       vocabulary: parsed.vocabulary,
-      customPatterns: Array.isArray(parsed.customPatterns) ? (parsed.customPatterns as Pattern[]) : [],
       showFormulas: Boolean(parsed.showFormulas),
     };
   } catch {

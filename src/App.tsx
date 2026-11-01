@@ -4,8 +4,6 @@ import { collectSignature } from './logic/ast';
 import { describeSentence } from './logic/describe';
 import { suggestAssumptions } from './logic/abduction';
 import type { AbductionResult } from './logic/abduction';
-import type { Pattern } from './surface/patterns';
-import { matchSurface } from './surface/match';
 import type { AddPayload } from './ui/Composer';
 import { Composer } from './ui/Composer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -19,11 +17,10 @@ import { HelpDrawer } from './ui/HelpDrawer';
 import { VocabularyPanel } from './ui/VocabularyPanel';
 import { STATUS_TEXT } from './ui/StatusBadge';
 import { analyze } from './state/analysis';
-import { claimLabel, materialize, newClaim } from './state/argument';
+import { claimLabel, newClaim } from './state/argument';
 import type { Claim, ClaimListId } from './state/argument';
 import { initialState, reducer } from './state/reducer';
 import { normalizeDoc, saveState } from './state/storage';
-import { SEED_PATTERNS } from './surface/patterns';
 import { formulaText, phraseBook } from './state/vocabulary';
 
 type Overlay = 'none' | 'composer' | 'words' | 'help';
@@ -47,6 +44,8 @@ export default function App() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [exportKind, setExportKind] = useState<'json' | 'markdown' | null>(null);
   const [addTarget, setAddTarget] = useState<ClaimListId>('premises');
+  const [editing, setEditing] = useState<Claim | null>(null);
+  const [composerSession, setComposerSession] = useState(0);
   const [focusedId, setFocusedId] = useState<string | null>(state.doc.conclusions[0]?.id ?? null);
   const [checked, setChecked] = useState(false);
   const railRef = useRef<HTMLElement>(null);
@@ -59,14 +58,12 @@ export default function App() {
   }, [state]);
 
   const analysis = useMemo(() => analyze(analysisInput), [analysisInput]);
-  const patterns = useMemo(() => [...SEED_PATTERNS, ...state.customPatterns], [state.customPatterns]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       saveState({
         doc: state.doc,
         vocabulary: state.vocabulary,
-        customPatterns: state.customPatterns,
         showFormulas: state.showFormulas,
       });
     }, 500);
@@ -141,38 +138,36 @@ export default function App() {
 
   const openComposer = (list: ClaimListId): void => {
     setAddTarget(list);
+    setEditing(null);
+    setComposerSession((count) => count + 1);
+    setOverlay('composer');
+  };
+
+  const openEdit = (list: ClaimListId, id: string): void => {
+    const claim = state.doc[list].find((item) => item.id === id);
+    if (!claim) return;
+    setAddTarget(list);
+    setEditing(claim);
+    setComposerSession((count) => count + 1);
     setOverlay('composer');
   };
 
   const addPayload = (payload: AddPayload): void => {
     for (const word of payload.newWords) dispatch({ type: 'upsert-word', word });
     for (const thing of payload.newThings) dispatch({ type: 'upsert-thing', thing });
-    dispatch({ type: 'add-claim', list: addTarget, claim: payload.claim });
-    if (addTarget === 'conclusions') setFocusedId(payload.claim.id);
+    if (editing) {
+      dispatch({
+        type: 'update-claim',
+        list: addTarget,
+        id: editing.id,
+        patch: { ...payload.claim, id: editing.id },
+      });
+      setEditing(null);
+    } else {
+      dispatch({ type: 'add-claim', list: addTarget, claim: payload.claim });
+      if (addTarget === 'conclusions') setFocusedId(payload.claim.id);
+    }
     setOverlay('none');
-  };
-
-  const changeWording = (id: string, pattern: Pattern): void => {
-    const list = (['definitions', 'premises', 'conclusions'] as const).find((candidate) =>
-      state.doc[candidate].some((claim) => claim.id === id),
-    );
-    if (!list) return;
-    const claim = state.doc[list].find((item) => item.id === id);
-    if (!claim?.sentence) return;
-    const next = {
-      ...claim.sentence,
-      patternId: pattern.id,
-      template: pattern.template,
-      negated: pattern.negated,
-    };
-    const result = materialize(next, state.vocabulary);
-    if ('error' in result) return;
-    dispatch({
-      type: 'update-claim',
-      list,
-      id,
-      patch: { text: result.text, formula: result.formula, sentence: next },
-    });
   };
 
   const transfer = (list: ClaimListId, id: string): void => {
@@ -188,25 +183,6 @@ export default function App() {
   };
 
   const claimForFormula = (formula: Formula): Claim => {
-    const matched = matchSurface(formula, state.vocabulary);
-    if (matched) {
-      const sentence = {
-        shape: matched.shape,
-        patternId: matched.pattern.id,
-        template: matched.pattern.template,
-        negated: matched.pattern.negated,
-        fills: matched.fills,
-      };
-      const result = materialize(sentence, state.vocabulary);
-      if ('formula' in result) {
-        return newClaim({
-          text: result.text,
-          formula: result.formula,
-          source: 'built',
-          sentence,
-        });
-      }
-    }
     return newClaim({
       text: describeSentence(formula, phraseBook(state.vocabulary)),
       formula,
@@ -231,10 +207,9 @@ export default function App() {
   const jsonText = (): string =>
     JSON.stringify(
       {
-        version: 5,
+        version: 6,
         doc: state.doc,
         vocabulary: state.vocabulary,
-        customPatterns: state.customPatterns,
         showFormulas: state.showFormulas,
       },
       null,
@@ -271,7 +246,6 @@ export default function App() {
       const parsed = JSON.parse(text) as {
         doc?: unknown;
         vocabulary?: { words?: unknown; constants?: unknown };
-        customPatterns?: unknown;
         showFormulas?: unknown;
       };
       const doc = parsed.doc ? normalizeDoc(parsed.doc as never) : null;
@@ -281,7 +255,6 @@ export default function App() {
         state: {
           doc,
           vocabulary: (parsed.vocabulary as never) ?? { words: {}, constants: {} },
-          customPatterns: Array.isArray(parsed.customPatterns) ? (parsed.customPatterns as never) : [],
           showFormulas: Boolean(parsed.showFormulas),
         },
       });
@@ -296,7 +269,6 @@ export default function App() {
       state: {
         doc: { title: 'A new argument', definitions: [], premises: [], conclusions: [] },
         vocabulary: { words: {}, constants: {} },
-        customPatterns: state.customPatterns,
         showFormulas: state.showFormulas,
       },
     });
@@ -420,12 +392,11 @@ export default function App() {
             readings={analysis.readings}
             duplicates={analysis.duplicates}
             labels={labels}
-            patterns={patterns}
             vocabulary={state.vocabulary}
             onUpdate={(id, patch) => dispatch({ type: 'update-claim', list: 'definitions', id, patch })}
             onRemove={(id) => dispatch({ type: 'remove-claim', list: 'definitions', id })}
             onMove={(id, direction) => dispatch({ type: 'move-claim', list: 'definitions', id, direction })}
-            onChangeWording={changeWording}
+            onEdit={(id) => openEdit('definitions', id)}
             onAdd={() => openComposer('definitions')}
             addLabel="Add a definition"
             emptyHint="Optional. A definition fixes what a word means — “a thing is a monarchy exactly when it has a royal family” — rather than saying how the world is."
@@ -439,12 +410,11 @@ export default function App() {
             readings={analysis.readings}
             duplicates={analysis.duplicates}
             labels={labels}
-            patterns={patterns}
             vocabulary={state.vocabulary}
             onUpdate={(id, patch) => dispatch({ type: 'update-claim', list: 'premises', id, patch })}
             onRemove={(id) => dispatch({ type: 'remove-claim', list: 'premises', id })}
             onMove={(id, direction) => dispatch({ type: 'move-claim', list: 'premises', id, direction })}
-            onChangeWording={changeWording}
+            onEdit={(id) => openEdit('premises', id)}
             onTransfer={(id) => transfer('premises', id)}
             onAdd={() => openComposer('premises')}
             addLabel="Add a premise"
@@ -461,12 +431,11 @@ export default function App() {
             labels={labels}
             badges={badges}
             focusedId={focusedId}
-            patterns={patterns}
             vocabulary={state.vocabulary}
             onUpdate={(id, patch) => dispatch({ type: 'update-claim', list: 'conclusions', id, patch })}
             onRemove={(id) => dispatch({ type: 'remove-claim', list: 'conclusions', id })}
             onMove={(id, direction) => dispatch({ type: 'move-claim', list: 'conclusions', id, direction })}
-            onChangeWording={changeWording}
+            onEdit={(id) => openEdit('conclusions', id)}
             onTransfer={(id) => transfer('conclusions', id)}
             onDetails={focusDetails}
             onAdd={() => openComposer('conclusions')}
@@ -498,25 +467,26 @@ export default function App() {
       </main>
 
       <Composer
+        key={`${editing?.id ?? 'new'}-${composerSession}`}
         open={overlay === 'composer'}
         target={addTarget}
         vocabulary={state.vocabulary}
-        customPatterns={state.customPatterns}
-        onClose={() => setOverlay('none')}
+        initial={editing}
+        onClose={() => {
+          setOverlay('none');
+          setEditing(null);
+        }}
         onAdd={addPayload}
       />
 
       <VocabularyPanel
         open={overlay === 'words'}
         vocabulary={state.vocabulary}
-        customPatterns={state.customPatterns}
         onClose={() => setOverlay('none')}
         onUpsertWord={(word) => dispatch({ type: 'upsert-word', word })}
         onRemoveWord={(symbol) => dispatch({ type: 'remove-word', symbol })}
         onUpsertThing={(thing) => dispatch({ type: 'upsert-thing', thing })}
         onRemoveThing={(symbol) => dispatch({ type: 'remove-thing', symbol })}
-        onAddPattern={(pattern) => dispatch({ type: 'add-pattern', pattern })}
-        onRemovePattern={(id) => dispatch({ type: 'remove-pattern', id })}
       />
 
       <HelpDrawer open={overlay === 'help'} onClose={() => setOverlay('none')} />

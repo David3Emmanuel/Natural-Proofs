@@ -39,11 +39,13 @@ async function addParticular(
   word: string,
 ): Promise<void> {
   const dialog = await openComposer(user, target);
-  await user.click(within(dialog).getByRole('tab', { name: /About one thing/ }));
-  await user.click(within(dialog).getByRole('button', { name: 'One thing is a certain way' }));
-  const selects = within(dialog).getAllByRole('combobox');
-  await user.selectOptions(selects[0], thing);
-  await user.selectOptions(selects[1], word);
+  await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+  await user.selectOptions(within(dialog).getByLabelText('Who or what?'), 'name');
+  await user.selectOptions(within(dialog).getByLabelText('Choose a name'), thing);
+  await user.selectOptions(within(dialog).getByLabelText('Choose a word'), word);
+  if (sentence.includes('not')) {
+    await user.click(within(dialog).getByRole('button', { name: 'not' }));
+  }
   await user.click(within(dialog).getByRole('button', { name: sentence }));
   await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 }
@@ -138,25 +140,24 @@ describe('the argument editor', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('builds a premise from shapes and words without any symbols', async () => {
+  it('builds a premise from words without any symbols', async () => {
     const user = userEvent.setup();
     render(<App />);
     const dialog = await openComposer(user, 'premise');
 
-    await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Mortal');
-    await user.selectOptions(selects[1], 'Man');
-    await user.click(within(dialog).getByRole('button', { name: 'Every mortal is a man.' }));
+    await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+    await user.selectOptions(within(dialog).getByLabelText('Who or what?'), 'name');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a name'), 'socrates');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Man');
 
     expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
-      'Every mortal is a man.',
+      'Socrates is a man.',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
     expect(screen.queryByRole('dialog', { name: 'Add a sentence' })).toBeNull();
     expect(region('Premises').getAllByRole('textbox')).toHaveLength(3);
-    expect(claimTexts()).toContain('Every mortal is a man.');
+    expect(claimTexts()).toContain('Socrates is a man.');
   });
 
   it('builds a definition into its own section', async () => {
@@ -164,20 +165,16 @@ describe('the argument editor', () => {
     render(<App />);
     const dialog = await openComposer(user, 'definition');
 
-    expect(within(dialog).queryByRole('tab')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: /Write the formula myself/ })).toBeNull();
-    await user.click(within(dialog).getByRole('button', { name: 'One kind is exactly the other kind' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Man');
-    await user.selectOptions(selects[1], 'Mortal');
-    await user.click(
-      within(dialog).getByRole('button', { name: 'A thing is a man exactly when it is mortal.' }),
+    await user.selectOptions(within(dialog).getByLabelText('The word being defined'), 'Man');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Mortal');
+    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
+      'A thing is a man exactly when it is mortal.',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
     expect(region('Definitions').getAllByRole('textbox')).toHaveLength(1);
     expect(region('Definitions').getByDisplayValue('A thing is a man exactly when it is mortal.')).toBeTruthy();
-    expect(region('Premises').getAllByRole('textbox')).toHaveLength(2);
     expect(within(screen.getByRole('region', { name: 'Definitions' })).queryByRole('button', { name: /move to/ })).toBeNull();
   });
 
@@ -186,23 +183,22 @@ describe('the argument editor', () => {
     render(<App />);
     const dialog = await openComposer(user, 'premise');
 
-    await user.click(within(dialog).getByRole('tab', { name: /About one thing/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'One thing is a certain way' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'socrates');
-    await user.selectOptions(selects[1], 'Mortal');
+    await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+    await user.selectOptions(within(dialog).getByLabelText('Who or what?'), 'name');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a name'), 'socrates');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Man');
 
-    await user.click(within(dialog).getByRole('button', { name: 'say more' }));
-    await user.selectOptions(within(dialog).getByLabelText('word 2'), 'Man');
-    expect(within(dialog).queryByRole('button', { name: /is not/ })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'and…' }));
+    const words = within(dialog).getAllByLabelText('Choose a word');
+    await user.selectOptions(words[1], 'Mortal');
 
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Socrates is both mortal and a man.' }),
+    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
+      'Socrates is both a man and mortal.',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
-    expect(claimTexts()).toContain('Socrates is both mortal and a man.');
-    expect(screen.getByText('mortal(Socrates) ∧ man(Socrates)')).toBeTruthy();
+    expect(claimTexts()).toContain('Socrates is both a man and mortal.');
+    expect(screen.getByText('man(Socrates) ∧ mortal(Socrates)')).toBeTruthy();
   });
 
   it('builds a bare quantifier without a kind', async () => {
@@ -210,60 +206,51 @@ describe('the argument editor', () => {
     render(<App />);
     const dialog = await openComposer(user, 'conclusion');
 
-    await user.click(within(dialog).getByRole('button', { name: 'Something is not a certain way' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Mortal');
-    await user.click(
-      within(dialog).getByRole('button', { name: 'There is something that is not mortal.' }),
+    await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+    await user.selectOptions(within(dialog).getByLabelText('Who or what?'), 'some');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Mortal');
+    await user.click(within(dialog).getByRole('button', { name: 'not' }));
+
+    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
+      'Something is not mortal.',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
-    expect(claimTexts()).toContain('There is something that is not mortal.');
+    expect(claimTexts()).toContain('Something is not mortal.');
   });
 
-  it('asks which reading is meant when a wording has two', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    const dialog = await openComposer(user, 'premise');
-
-    await user.click(within(dialog).getByRole('button', { name: 'None of one kind are the other kind' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Man');
-    await user.selectOptions(selects[1], 'Mortal');
-
-    await user.click(within(dialog).getByRole('button', { name: /Men are not mortal/i }));
-    expect(within(dialog).getByText(/Which did you mean\?/i)).toBeTruthy();
-
-    await user.click(within(dialog).getByRole('button', { name: 'Not all of them are' }));
-    expect(within(dialog).queryByText(/Which did you mean\?/i)).toBeNull();
-    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
-      'Not every man is mortal.',
-    );
-  });
-
-  it('offers a wording the user adds themselves', async () => {
+  it('builds a definition with a relational criterion', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Words' }));
     const panel = await screen.findByRole('dialog', { name: 'Words in this argument' });
-    const template = within(panel).getByLabelText('Your wording');
-    await user.type(template, 'Only {{B.nouns} {{A.many}');
-    expect((template as HTMLInputElement).value).toBe('Only {B.nouns} {A.many}');
-    const patternAdd = panel.querySelector('.pattern-add');
-    if (!patternAdd) throw new Error('the pattern form is missing');
-    await user.click(within(patternAdd as HTMLElement).getByRole('button', { name: 'Add' }));
+    const addWord = async (label: string, phrase: string, arity: 1 | 2 = 1): Promise<void> => {
+      await user.type(within(panel).getByLabelText('New word'), label);
+      await user.selectOptions(within(panel).getByLabelText('About'), String(arity));
+      if (phrase) await user.type(within(panel).getByLabelText("How you'd say it (optional)"), phrase);
+      await user.click(within(panel).getAllByRole('button', { name: 'Add' })[0]);
+    };
+    await addWord('rich', 'is a rich person');
+    await addWord('knows', 'knows', 2);
+    await addWord('nepo baby', 'is a nepo baby');
+    await user.type(within(panel).getByLabelText('New name'), 'David');
+    await user.click(within(panel).getAllByRole('button', { name: 'Add' })[1]);
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
 
-    const dialog = await openComposer(user, 'premise');
-    await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Man');
-    await user.selectOptions(selects[1], 'Mortal');
-    await user.click(within(dialog).getByRole('button', { name: 'Only mortals are men.' }));
+    const dialog = await openComposer(user, 'definition');
+    await user.selectOptions(within(dialog).getByLabelText('The word being defined'), 'nepoBaby');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'knows');
+    await user.selectOptions(within(dialog).getByLabelText('Which thing'), 'some');
+    await user.selectOptions(within(dialog).getByLabelText('The kind'), 'rich');
+
+    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
+      'A thing is a nepo baby exactly when it knows a rich person.',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
 
-    expect(claimTexts()).toContain('Only mortals are men.');
+    expect(region('Definitions').getAllByRole('textbox')).toHaveLength(1);
+    expect(claimTexts()).toContain('A thing is a nepo baby exactly when it knows a rich person.');
   });
 
   it('writes the formula in the argument’s own words, not leftover symbols', async () => {
@@ -279,6 +266,20 @@ describe('the argument editor', () => {
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
 
     expect(screen.getByText('∀x.(backstage pass holder(x) → mortal(x))')).toBeTruthy();
+  });
+
+  it('reopens a sentence and updates it in place', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const edits = region('Premises').getAllByRole('button', { name: 'edit' });
+    await user.click(edits[1]);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit the sentence' });
+
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Mortal');
+    await user.click(within(dialog).getByRole('button', { name: 'Update the sentence' }));
+
+    expect(claimTexts()).toContain('Socrates is mortal.');
+    expect(region('Premises').getAllByRole('textbox')).toHaveLength(2);
   });
 
   it('closes a panel when you click outside it', async () => {
@@ -311,53 +312,12 @@ describe('the argument editor', () => {
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
 
     const dialog = await openComposer(user, 'premise');
-    await user.click(within(dialog).getByRole('button', { name: 'All of one kind are the other kind' }));
-    const selects = within(dialog).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'Man');
-    await user.selectOptions(selects[1], 'Mortal');
+    await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+    await user.selectOptions(within(dialog).getByLabelText('the kind'), 'Man');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'Mortal');
     expect(
       within(dialog).getByRole('button', { name: 'Every backstage pass holder is mortal.' }),
     ).toBeTruthy();
-  });
-
-  it('builds a conditional without adding its parts to the argument', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    const before = claimTexts().length;
-
-    const dialog = await openComposer(user, 'premise');
-    await user.click(within(dialog).getByRole('tab', { name: /Two sentences joined/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'If one sentence then another' }));
-
-    const part = (index: number) =>
-      within(dialog.querySelectorAll('.slot-sentence')[index] as HTMLElement);
-
-    const first = part(0);
-    await user.click(first.getByRole('tab', { name: /About one thing/ }));
-    await user.click(first.getByRole('button', { name: 'One thing is a certain way' }));
-    let selects = part(0).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'socrates');
-    await user.selectOptions(selects[1], 'Man');
-    await user.click(part(0).getByRole('button', { name: 'Socrates is a man.' }));
-
-    const second = part(1);
-    await user.click(second.getByRole('tab', { name: /About one thing/ }));
-    await user.click(second.getByRole('button', { name: 'One thing is a certain way' }));
-    selects = part(1).getAllByRole('combobox');
-    await user.selectOptions(selects[0], 'socrates');
-    await user.selectOptions(selects[1], 'Mortal');
-    await user.click(part(1).getByRole('button', { name: 'Socrates is mortal.' }));
-
-    await user.click(
-      within(dialog).getByRole('button', {
-        name: 'If Socrates is a man, then Socrates is mortal.',
-      }),
-    );
-    await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
-
-    expect(screen.queryByRole('dialog', { name: 'Add a sentence' })).toBeNull();
-    expect(claimTexts()).toHaveLength(before + 1);
-    expect(claimTexts()).toContain('If Socrates is a man, then Socrates is mortal.');
   });
 
   it('writes names in the formula too, not their internal symbols', async () => {
@@ -379,7 +339,7 @@ describe('the argument editor', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const jsonDialog = await screen.findByRole('dialog', { name: 'Save a copy' });
     const json = (within(jsonDialog).getByLabelText('Save a copy text') as HTMLTextAreaElement).value;
-    expect(json).toContain('"version": 5');
+    expect(json).toContain('"version": 6');
     expect(json).toContain('Every man is mortal.');
 
     await user.click(within(jsonDialog).getByRole('button', { name: 'Copy' }));

@@ -3,9 +3,11 @@
 An editor for formalizing an argument in predicate logic, checking whether the conclusion
 follows, and finding out what the argument is taking for granted.
 
-You write each sentence in your own words and pick a shape for it — *every … is …*, *at least one
-… is …*, *none … are …*, *if … then …*. The app turns the shape and your words into a formula,
-checks the argument, and shows a counterexample when the conclusion doesn't follow.
+You write each sentence in your own words, choosing who or what it is about — a name, a kind of
+thing (*every man*, *some republic*, *no monarchy*), or *everything* / *something* / *nothing* — and
+what you say about it. What you say can be one word, a relation with another noun phrase (*knows a
+rich person*), or several ways of being joined by *and* or *or*. The app turns the sentence into a
+formula, checks the argument, and shows a counterexample when the conclusion doesn't follow.
 
 Nobody has to type a symbol. The formulas are shown under each sentence so you can see what your
 wording amounts to, and every visible formula has a plain-English reading beside it.
@@ -15,7 +17,7 @@ wording amounts to, and every visible formula has a plain-English reading beside
 ```
 pnpm install
 pnpm dev      # http://localhost:5173
-pnpm test     # 81 tests
+pnpm test     # 105 tests
 pnpm build    # type-check and production bundle
 ```
 
@@ -26,13 +28,13 @@ formalized argument.
 ## A worked example
 
 1. Press **New** to start an empty argument (confirm if prompted).
-2. **Add a premise** → *About a kind of thing* → *All of one kind are the other kind*. Choose a
-   word for each blank; if it isn't there yet, press **+ new word** and type it: *man* reads *is a
-   man*; *beard* reads *has a beard*.
-3. Choose how to say it — *Every man is mortal*, *All men are mortal*, and so on, each written in
-   the words you just chose — then press **Add the sentence**.
-4. **Add a premise** again → *About one thing* → *One thing is a certain way*, with **+ new name**
-   for *Socrates*: *Socrates is a man*.
+2. **Add a premise** → **A sentence**. Choose *every* as the subject and *man* as the kind; if *man*
+   isn't there yet, press **+ new word** and type it: *man* reads *is a man*; *beard* reads *has a
+   beard*. For the predicate choose *mortal*. The line above reads *Every man is mortal*.
+3. Pick how to say it — *Every man is mortal* or *All men are mortal*, each written in the words you
+   just chose — then press **Add the sentence**.
+4. **Add a premise** again → **A sentence** → *a name* → **+ new name** for *Socrates*, with the
+   word *man*: *Socrates is a man*.
 5. **Add a conclusion** and build *Socrates is mortal* the same way.
 6. The rail says **It must be true**. Remove *Every man is mortal* and it says **It cannot be
    determined**, shows one situation where the conclusion holds and one where it fails, and
@@ -55,22 +57,19 @@ reported once, not once per conclusion.
 
 ## Compound sentences
 
-*If Socrates is a man, then Socrates is mortal* is one sentence, one row, one formula. Choose **Two
+*If Socrates is a man, then Socrates is mortal* is one sentence, one row, one formula. Start **Two
 sentences joined**, pick the connective, then write each of the two parts inside it — each part gets
-the same shape-and-words treatment, and a part can itself be a compound. The parts are held inside
-the sentence: they never appear in the argument, and they are never premises unless you also assert
+the same sentence builder, and a part can itself be a compound. The parts are held inside the
+sentence: they never appear in the argument, and they are never premises unless you also assert
 them separately.
 
-A **predicate** can be compound too. In *Socrates is both mortal and Greek*, or *there is a man that
-is depressed and has interest*, the second part is two ways of being joined by *and* or *or*:
-choose the first word, press **say more**, and add the rest; each clause can be denied with *not*.
-This is one claim, not two, and the difference matters for existentials — *some man is both* is not
-the same as two separate *some man is* claims. A compound that is denied must be denied as a whole:
-wrap the sentence in *It is not the case that …*, because *Socrates is not mortal and Greek* is
-ambiguous.
+The predicate can be compound too. In *Socrates is both mortal and Greek*, the second part is two
+ways of being joined by *and* or *or*: choose the first word, press **and…**, and add the rest; each
+clause can be denied with *not*. This is one claim, not two, and the difference matters for
+existentials — *some man is both* is not the same as two separate *some man is* claims.
 
-Bare quantifiers need no kind: *everything*, *something*, *nothing*, and *there is something that is
-not* — `Everything is mortal`, `Nothing is depressed`, `There is something that is not mortal`.
+Bare quantifiers need no kind: *everything*, *something*, *nothing* — `Everything is mortal`,
+`Nothing is depressed`, `Something is not mortal`.
 
 ## Wording
 
@@ -85,31 +84,23 @@ A word carries the way it reads. Open **Words** to change it:
 | between the two | for a two-place word | `loves` |
 | other way round | its passive, if you want it | `is loved by` |
 
-The composer asks for the words first and the wording second, so every option in that list is
+The builder asks for the words first and the wording second, so every option in that list is
 written in the sentence you are actually building. Changing a phrasing changes every sentence the
 app writes with it. It never changes a formula's meaning, but it does change how the formula is
 written: the formula is displayed in your words, not in the internal names the app gave them, so
 renaming a word updates the formula line too. Click anywhere outside a panel or a menu to close it.
 
-The sentence patterns live under **Words → Sentence patterns**. Built-in patterns cover the usual
-frames and are fixed; add your own for a frame none of them covers, using blanks such as
-`{A.noun}` and `{B.one}`. A custom pattern can put the parts in a different order — `Only {B.nouns}
-{A.many}` says the same thing as `Every {A.noun} {B.one}` — but it cannot change what the sentence
-means, because the shape fixes that.
+A finished sentence can be reopened with **edit** and restructured; **Update the sentence** replaces
+it in place. The sentence is also yours to retype directly on the claim: the formula stays as it is,
+and the reading under it shows what the formula says in the current words.
 
-A **definition** says one kind is exactly another — *A thing is a monarchy exactly when it has a
-royal family*, or *exactly in those cases where* — and builds an if-and-only-if (`One kind is
-exactly the other kind`). The Definitions section takes only that frame: the sentence is always
-written as a definition, so it does not need to say “by definition” — the heading already does.
-Explanations such as *because* are not offered: they are not truth-functional, so the app would
-rather you state the implication yourself than pretend to read a cause.
-
-When a built-in wording has two readings (*Men are not mortal*, *A dog is loyal*), the app asks
-which one you meant instead of guessing. A custom wording is yours to check: the claim shows the
-formula and its reading side by side.
-
-The English sentence on a claim is yours to edit freely. The formula stays as it is, and the
-reading under it shows what the formula says in the current words.
+A **definition** says what a word means: *A thing is a nepo baby exactly when it knows a rich
+person*, *A thing is depressed exactly when it is sad and does not have interest*. The Definitions
+section builds only that form — the defined word, then the criterion — so it never needs to say “by
+definition”: the heading already does. The criterion can be a word, a relation with a noun phrase,
+or a compound, which is how a defined term can carry a relational meaning. Explanations such as
+*because* are not offered: they are not truth-functional, so the app would rather you state the
+implication yourself than pretend to read a cause.
 
 ## Checking
 
@@ -153,10 +144,10 @@ left out, so the suggestion is the remainder, not a conjunction repeating a prem
 ## Layout
 
 ```
-src/logic/      formulas, parsing, models, counterexample search, refutation, abduction
-src/surface/    word forms, sentence patterns, realization, pattern matching
-src/state/      the argument document, reducer, persistence, examples
-src/ui/         claim list, composer, vocabulary panel, verdict and counterexample views
+src/logic/      formulas, parsing, models, counterexample search, refutation, abduction, sentence trees
+src/surface/    word forms, realization, wording choices
+src/state/      the argument document, reducer, persistence, examples, the old-sentence converter
+src/ui/         claim list, sentence builder, vocabulary panel, verdict and counterexample views
 src/test/       engine, wording, state and UI tests
 scripts/shot.mjs    headless screenshots for visual checks
 ```
@@ -174,6 +165,11 @@ scripts/shot.mjs    headless screenshots for visual checks
 - The hidden-assumption search finds premises that would make a conclusion follow. It does not
   report what a statement takes for granted in the verbal-reasoning sense; a repair that closes the
   argument only by leaving a kind empty is shown apart, with that reason, rather than offered.
-- A compound predicate lives in the second part of a sentence. A restricted kind (*every man who is
-  depressed*), nested compounds, and a compound negated inside the predicate are not expressible
-  yet.
+- Quantifiers are noun phrases: the subject, then any object noun phrases left to right. A
+  conditional or biconditional is a sentence form, not a predicate form, so *every man is such that
+  if … then …* is not offered.
+- Custom wordings are not part of this version; the built-in wordings cover the sentence forms the
+  builder makes. The wording list on a claim offers the forms that can say that sentence.
+- Old documents are converted to the sentence tree when they load; a sentence that cannot be
+  converted keeps its text and formula and becomes a raw claim, which can still be checked and
+  edited as a formula.

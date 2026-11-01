@@ -1,385 +1,264 @@
 import { describe, expect, it } from 'vitest';
-import type { Condition, Sentence, Vocabulary, Word } from '../types';
-import type { Formula } from '../logic/ast';
-import { parseFormula } from '../logic/parser';
-import { formulaKey } from '../logic/ast';
-import { SHAPES, fillsFrom } from '../logic/shapes';
-import type { Pattern } from '../surface/patterns';
-import { SEED_PATTERNS, resolveOption, validatePattern } from '../surface/patterns';
-import { realizeSentence, wordingsFor, missingForms } from '../surface/realize';
+import type { Predicate, Sentence, Term, Vocabulary } from '../types';
+import { createWord, withPhrasing } from '../state/vocabulary';
 import { materialize } from '../state/argument';
-import { createWord, deriveForms, withPhrasing } from '../state/vocabulary';
-import { negatePhrase, pluralize, swapNumber } from '../surface/plural';
+import { objectWordingOptions, sentenceWordingOptions, subjectWordingOptions } from '../surface/realize';
 
-function word(
-  symbol: string,
-  arity: 1 | 2,
-  label: string,
-  one: string,
-  many: string,
-  noun: string,
-  nouns: string,
-  passive?: string,
-): Word {
-  return { symbol, arity, label, one, many, noun, nouns, passive };
-}
-
-const vocabulary: Vocabulary = {
-  words: {
-    Man: word('Man', 1, 'man', 'is a man', 'are men', 'man', 'men'),
-    Mortal: word('Mortal', 1, 'mortal', 'is mortal', 'are mortal', 'mortal', 'mortals'),
-    Beard: word('Beard', 1, 'beard', 'has a beard', 'have beards', 'beard', 'beards'),
-    Citizen: word('Citizen', 1, 'citizen', 'is a citizen', 'are citizens', 'citizen', 'citizens'),
-    Voter: word('Voter', 1, 'voter', 'is a voter', 'are voters', 'voter', 'voters'),
-    Loves: word('Loves', 2, 'loves', 'loves', 'loves', 'loves', 'loves', 'is loved by'),
-    Wise: word('Wise', 1, 'wise', 'is wise', 'are wise', 'wise', 'wise'),
-    Happy: word('Happy', 1, 'happy', 'is happy', 'are happy', 'happy', 'happy'),
-    Depressed: word('Depressed', 1, 'depressed', 'is depressed', 'are depressed', 'depressed person', 'depressed people'),
-    Interest: word('Interest', 1, 'interest', 'has interest', 'have interest', 'interested person', 'interested people'),
-    Sad: word('Sad', 1, 'sad', 'feels sad', 'feel sad', 'sad person', 'sad people'),
-    LosesInterest: word('LosesInterest', 1, 'interest', 'loses interest', 'lose interest', 'person who loses interest', 'people who lose interest'),
-  },
-  constants: {
-    socrates: { symbol: 'socrates', name: 'Socrates' },
-    plato: { symbol: 'plato', name: 'Plato' },
-  },
-};
-
-function pattern(id: string) {
-  const found = SEED_PATTERNS.find((p) => p.id === id);
-  if (!found) throw new Error(`missing pattern ${id}`);
-  return found;
-}
-
-function sentenceOf(
-  candidate: Pattern,
-  fills: Record<string, string | Sentence | Condition>,
-): Sentence {
+function makeVocabulary(): Vocabulary {
+  const words: Vocabulary['words'] = {};
+  const add = (symbol: string, label: string, one: string, extra: Partial<Vocabulary['words'][string]> = {}) => {
+    let word = createWord(symbol, label, 1);
+    word = withPhrasing(word, one);
+    words[symbol] = { ...word, ...extra };
+  };
+  add('Man', 'man', 'is a man', { many: 'are men', noun: 'man', nouns: 'men' });
+  add('Mortal', 'mortal', 'is mortal');
+  add('Greek', 'Greek', 'is a Greek', { many: 'are Greeks', noun: 'Greek', nouns: 'Greeks' });
+  add('Rich', 'rich', 'is rich', { noun: 'rich person', nouns: 'rich people' });
+  add('Depressed', 'depressed', 'is depressed');
+  add('Sad', 'sad', 'is sad');
+  add('Interest', 'interest', 'has interest');
+  add('Happy', 'happy', 'is happy');
+  add('Nepo', 'nepo baby', 'is a nepo baby', {
+    many: 'are nepo babies',
+    noun: 'nepo baby',
+    nouns: 'nepo babies',
+  });
+  words.Knows = {
+    ...createWord('Knows', 'knows', 2),
+    one: 'knows',
+    passive: 'is known by',
+  };
   return {
-    shape: candidate.shape,
-    patternId: candidate.id,
-    template: candidate.template,
-    negated: candidate.negated,
-    fills,
+    words,
+    constants: {
+      socrates: { symbol: 'socrates', name: 'Socrates' },
+      plato: { symbol: 'plato', name: 'Plato' },
+      david: { symbol: 'david', name: 'David' },
+    },
   };
 }
 
-function say(candidate: Pattern, fills: Record<string, string | Sentence | Condition>): string {
-  return realizeSentence(sentenceOf(candidate, fills), vocabulary);
-}
+const vocabulary = makeVocabulary();
+const name = (symbol: string): Term => ({ kind: 'name', symbol });
+const np = (
+  quantifier: 'every' | 'some' | 'no',
+  variable: string,
+  where?: Predicate,
+  wording?: string,
+): Extract<Term, { kind: 'np' }> => ({
+  kind: 'np',
+  quantifier,
+  variable,
+  where,
+  wording,
+});
+const atom = (pred: string, objects: Term[] = []): Predicate => ({ kind: 'atom', pred, objects });
+const not = (inner: Predicate): Predicate => ({ kind: 'not', inner });
+const about = (subject: Term, predicate: Predicate, wording?: string): Sentence => ({
+  kind: 'predication',
+  subject,
+  predicate,
+  wording,
+});
 
-function formula(source: string): Formula {
-  const result = parseFormula(source);
-  if (!result.formula) throw new Error(source);
-  return result.formula;
-}
-
-function formulaOf(
-  candidate: Pattern,
-  fills: Record<string, string | Sentence | Condition>,
-): Formula {
-  const built = materialize(sentenceOf(candidate, fills), vocabulary);
+function say(sentence: Sentence): string {
+  const built = materialize(sentence, vocabulary);
   if ('error' in built) throw new Error(built.error);
-  return built.formula;
+  return built.text;
 }
 
-describe('word forms', () => {
-  it('suggests the forms that go with the phrase about one thing', () => {
-    expect(deriveForms('is a man')).toMatchObject({ many: 'are men', noun: 'man', nouns: 'men' });
-    expect(deriveForms('has a beard')).toMatchObject({
-      many: 'have beards',
-      noun: 'beard',
-      nouns: 'beards',
-    });
-    expect(deriveForms('is mortal')).toMatchObject({ many: 'are mortal', noun: 'mortal' });
+describe('sentences about one thing or a kind', () => {
+  it('says a predication', () => {
+    expect(say(about(name('socrates'), atom('Mortal')))).toBe('Socrates is mortal.');
   });
 
-  it('creates a word with a workable default phrasing', () => {
-    const created = createWord('apple', 'apple', 1);
-    expect(created.one).toBe('is an apple');
-    expect(created.many).toBe('are apples');
-    expect(created.noun).toBe('apple');
-    expect(created.nouns).toBe('apples');
+  it('says a universal', () => {
+    expect(say(about(np('every', 'x', atom('Man')), atom('Mortal')))).toBe('Every man is mortal.');
   });
 
-  it('recomputes the other forms when the phrasing changes', () => {
-    const updated = withPhrasing(createWord('man', 'man', 1), 'has a beard');
-    expect(updated.many).toBe('have beards');
-    expect(updated.noun).toBe('beard');
-  });
-
-  it('keeps the word as the noun when the phrasing is a verb phrase', () => {
-    const created = createWord('backstage', 'backstage pass holder', 1);
-    const updated = withPhrasing(created, 'holds a backstage pass');
-    expect(updated.noun).toBe('backstage pass holder');
-    expect(updated.nouns).toBe('backstage pass holders');
-    // With no noun in the phrase, the noun falls back to a readable description.
-    expect(deriveForms('holds a backstage pass').noun).toBe('thing that holds a backstage pass');
-  });
-
-  it('handles plurals and negation without pretending to be a grammar engine', () => {
-    expect(pluralize('philosophy')).toBe('philosophies');
-    expect(pluralize('person')).toBe('people');
-    expect(blocked('is a man')).toBe('is not a man');
-    expect(blocked('has a beard')).toBe('does not have a beard');
-    expect(blocked('loves')).toBe('does not love');
-    expect(swapNumber('is a man')).toBe('are men');
-  });
-});
-
-function blocked(phrase: string): string {
-  return negatePhrase(phrase);
-}
-
-describe('seed patterns', () => {
-  it('are all well formed', () => {
-    for (const seed of SEED_PATTERNS) {
-      expect(validatePattern(seed), seed.id).toEqual([]);
-    }
-  });
-
-  it('say the common universal two ways', () => {
-    expect(say(pattern('u.every'), { A: 'Man', B: 'Mortal' })).toBe('Every man is mortal.');
-    expect(say(pattern('u.all'), { A: 'Man', B: 'Mortal' })).toBe('All men are mortal.');
-  });
-
-  it('work with a phrasing that is not a copula', () => {
-    expect(say(pattern('u.every'), { A: 'Man', B: 'Beard' })).toBe('Every man has a beard.');
-    expect(say(pattern('p.one'), { C: 'socrates', A: 'Beard' })).toBe('Socrates has a beard.');
-    expect(say(pattern('p.not'), { C: 'socrates', A: 'Beard' })).toBe(
-      'Socrates does not have a beard.',
+  it('agrees with a plural subject', () => {
+    expect(say(about(np('every', 'x', atom('Man'), 'all-nouns'), atom('Mortal')))).toBe(
+      'All men are mortal.',
     );
   });
 
-  it('put the words in a different order for “only”', () => {
-    const sentence = say(pattern('only.only'), { A: 'Voter', B: 'Citizen' });
-    expect(sentence).toBe('Only citizens are voters.');
-    const built = SHAPES.only.build(fillsFrom({ words: { A: 'Voter', B: 'Citizen' } }));
-    expect(formulaKey(built)).toBe(formulaKey(formula('∀x(Voter(x) → Citizen(x))')));
+  it('says a relative restriction', () => {
+    expect(
+      say(about(np('every', 'x', atom('Depressed'), 'everyone-who'), atom('Mortal'))),
+    ).toBe('Everyone who is depressed is mortal.');
   });
 
-  it('negate an existence claim', () => {
-    expect(say(pattern('en.some'), { A: 'Man', B: 'Mortal' })).toBe(
-      'Some man is not mortal.',
-    );
-    expect(say(pattern('en.notevery'), { A: 'Man', B: 'Mortal' })).toBe(
-      'Not every man is mortal.',
-    );
+  it('says an existential and a negative', () => {
+    expect(say(about(np('some', 'x', atom('Man')), atom('Mortal')))).toBe('Some man is mortal.');
+    expect(say(about(np('no', 'x', atom('Man')), atom('Mortal')))).toBe('No man is mortal.');
   });
 
-  it('combine whole sentences', () => {
-    const wise = sentenceOf(pattern('p.one'), { C: 'socrates', A: 'Wise' });
-    const happy = sentenceOf(pattern('p.one'), { C: 'socrates', A: 'Happy' });
-    expect(say(pattern('c.if'), { P: wise, Q: happy })).toBe(
-      'If Socrates is wise, then Socrates is happy.',
-    );
-    expect(say(pattern('c.and'), { P: wise, Q: happy })).toBe(
-      'Socrates is wise, and Socrates is happy.',
-    );
-    // The parts are held inside the sentence; nothing outside it is needed.
-    expect(say(pattern('c.not'), { P: wise })).toBe('It is not the case that Socrates is wise.');
+  it('says the bare quantifiers', () => {
+    expect(say(about(np('some', 'x'), not(atom('Mortal'))))).toBe('Something is not mortal.');
+    expect(say(about(np('no', 'x'), atom('Mortal')))).toBe('Nothing is mortal.');
+    expect(say(about(np('every', 'x'), atom('Mortal')))).toBe('Everything is mortal.');
   });
 
-  it('says a definition as a biconditional', () => {
-    expect(say(pattern('d.exactly'), { A: 'Man', B: 'Mortal' })).toBe(
-      'A thing is a man exactly when it is mortal.',
+  it('says a relation, active and passive', () => {
+    expect(say(about(name('socrates'), atom('Knows', [name('plato')])))).toBe(
+      'Socrates knows Plato.',
     );
-    expect(say(pattern('d.cases'), { A: 'Man', B: 'Mortal' })).toBe(
-      'A thing is a man exactly in those cases where it is mortal.',
-    );
+    expect(
+      say(
+        about(name('plato'), {
+          kind: 'atom',
+          pred: 'Knows',
+          objects: [name('socrates')],
+          passive: true,
+        }),
+      ),
+    ).toBe('Plato is known by Socrates.');
   });
 
-  it('read relations in both directions', () => {
-    expect(say(pattern('r.active'), { C: 'socrates', R: 'Loves', D: 'plato' })).toBe(
-      'Socrates loves Plato.',
-    );
-    expect(say(pattern('r.passive'), { C: 'socrates', R: 'Loves', D: 'plato' })).toBe(
-      'Plato is loved by Socrates.',
-    );
-  });
-
-  it('turn an ambiguous wording into a choice', () => {
-    const ambiguous = pattern('un.plain');
-    expect(ambiguous.ambiguity?.options).toHaveLength(2);
-    const [none, notAll] = ambiguous.ambiguity!.options;
-    const chosen = resolveOption(ambiguous, none);
-    expect(chosen.shape).toBe('universalNegative');
-    const other = resolveOption(ambiguous, notAll);
-    expect(other.shape).toBe('existentialNegative');
-    expect(say(other, { A: 'Man', B: 'Mortal' })).toBe('Not every man is mortal.');
-  });
-});
-
-describe('compound predicates', () => {
-  const condition = (connective: 'and' | 'or', clauses: Array<[string, boolean?]>): Condition => ({
-    connective,
-    clauses: clauses.map(([symbol, negated]) => ({ symbol, negated })),
-  });
-
-  function formulaOf(
-    candidate: Pattern,
-    fills: Record<string, string | Sentence | Condition>,
-  ): Formula {
-    const built = materialize(sentenceOf(candidate, fills), vocabulary);
+  it('says an object noun phrase and quantifies it', () => {
+    const sentence = about(name('david'), atom('Knows', [np('some', 'y', atom('Rich'))]));
+    expect(say(sentence)).toBe('David knows a rich person.');
+    const built = materialize(sentence, vocabulary);
     if ('error' in built) throw new Error(built.error);
-    return built.formula;
-  }
-
-
-  it('says two ways of being as one phrase', () => {
-    const sentence = sentenceOf(pattern('p.one'), {
-      C: 'socrates',
-      A: condition('and', [['Mortal'], ['Man']]),
-    });
-    expect(realizeSentence(sentence, vocabulary)).toBe('Socrates is both mortal and a man.');
-    expect(formulaKey(formulaOf(pattern('p.one'), sentence.fills))).toBe(
-      formulaKey(formula('Mortal(socrates) ∧ Man(socrates)')),
-    );
+    expect(built.formula).toBeTruthy();
   });
 
-  it('says a compound inside an existential', () => {
-    const sentence = sentenceOf(pattern('ex.there'), {
-      A: 'Man',
-      B: condition('and', [['Depressed'], ['Interest']]),
-    });
-    expect(realizeSentence(sentence, vocabulary)).toBe(
-      'There is a man that is depressed and has interest.',
-    );
-    expect(formulaKey(formulaOf(pattern('ex.there'), sentence.fills))).toBe(
-      formulaKey(formula('∃x(Man(x) ∧ (Depressed(x) ∧ Interest(x)))')),
-    );
-  });
-
-  it('says a compound definition', () => {
-    const sentence = sentenceOf(pattern('d.exactly'), {
-      A: 'Depressed',
-      B: condition('and', [['Sad'], ['LosesInterest']]),
-    });
-    expect(realizeSentence(sentence, vocabulary)).toBe(
-      'A thing is depressed exactly when it feels sad and loses interest.',
-    );
-    expect(formulaKey(formulaOf(pattern('d.exactly'), sentence.fills))).toBe(
-      formulaKey(formula('∀x(Depressed(x) ↔ (Sad(x) ∧ LosesInterest(x)))')),
-    );
-  });
-
-  it('says a compound after "no"', () => {
-    const sentence = sentenceOf(pattern('un.no'), {
-      A: 'Man',
-      B: condition('and', [['Mortal'], ['Happy']]),
-    });
-    expect(realizeSentence(sentence, vocabulary)).toBe('No man is both mortal and happy.');
-    expect(formulaKey(formulaOf(pattern('un.no'), sentence.fills))).toBe(
-      formulaKey(formula('∀x(Man(x) → ¬(Mortal(x) ∧ Happy(x)))')),
-    );
-  });
-
-  it('says a negated clause and a plural subject', () => {
+  it('says a compound restriction', () => {
     expect(
-      say(pattern('p.one'), {
-        C: 'socrates',
-        A: condition('and', [['Mortal', true], ['Happy']]),
-      }),
-    ).toBe('Socrates is not mortal and is happy.');
-    expect(
-      say(pattern('u.all'), {
-        A: 'Man',
-        B: condition('and', [['Mortal'], ['Happy']]),
-      }),
-    ).toBe('All men are both mortal and happy.');
+      say(
+        about(
+          np('every', 'x', { kind: 'and', left: atom('Man'), right: atom('Knows', [name('plato')]) }),
+          atom('Mortal'),
+        ),
+      ),
+    ).toBe('Everyone who is a man and knows Plato is mortal.');
   });
 
-  it('does not offer a wording that denies the predicate', () => {
-    const fills = {
-      C: 'socrates',
-      A: condition('and', [['Mortal'], ['Happy']]),
+  it('shares the copula in a compound predicate', () => {
+    expect(say(about(name('socrates'), { kind: 'and', left: atom('Mortal'), right: atom('Greek') }))).toBe(
+      'Socrates is both mortal and a Greek.',
+    );
+  });
+
+  it('joins predicates with different copulas in full', () => {
+    expect(
+      say(about(name('david'), { kind: 'and', left: atom('Sad'), right: not(atom('Interest')) })),
+    ).toBe('David is sad and does not have interest.');
+  });
+
+  it('says "only" as a predication wording', () => {
+    expect(
+      say(about(np('every', 'x', atom('Mortal')), atom('Man'), 'only')),
+    ).toBe('Only men are mortal.');
+  });
+});
+
+describe('definitions', () => {
+  it('says a definition with a relational criterion', () => {
+    const sentence: Sentence = {
+      kind: 'definition',
+      defined: 'Nepo',
+      variable: 'x',
+      body: atom('Knows', [np('some', 'y', atom('Rich'))]),
     };
-    expect(missingForms(pattern('p.not'), fills, vocabulary).join(' ')).toMatch(
-      /denies the predicate/,
+    expect(say(sentence)).toBe(
+      'A thing is a nepo baby exactly when it knows a rich person.',
     );
-    const allowed = wordingsFor(
-      sentenceOf(pattern('p.one'), fills),
-      SEED_PATTERNS.filter((candidate) => candidate.shape === 'predication'),
-      vocabulary,
+  });
+
+  it('says a definition with a compound criterion', () => {
+    const sentence: Sentence = {
+      kind: 'definition',
+      defined: 'Nepo',
+      variable: 'x',
+      body: { kind: 'and', left: atom('Sad'), right: not(atom('Interest')) },
+    };
+    expect(say(sentence)).toBe(
+      'A thing is a nepo baby exactly when it is sad and does not have interest.',
     );
-    expect(allowed.map((candidate) => candidate.id)).toEqual(['p.one']);
+  });
+
+  it('says a definition the other way', () => {
+    const sentence: Sentence = {
+      kind: 'definition',
+      defined: 'Nepo',
+      variable: 'x',
+      body: atom('Rich'),
+      wording: 'thing-iff',
+    };
+    expect(say(sentence)).toBe('A thing is a nepo baby if and only if it is rich.');
   });
 });
 
-describe('bare quantifiers', () => {
-  it('says everything, something, nothing and something not', () => {
-    expect(say(pattern('e.everything'), { A: 'Mortal' })).toBe('Everything is mortal.');
-    expect(say(pattern('s.something'), { A: 'Mortal' })).toBe('Something is mortal.');
-    expect(say(pattern('n.nothing'), { A: 'Mortal' })).toBe('Nothing is mortal.');
-    expect(say(pattern('sn.there'), { A: 'Mortal' })).toBe('There is something that is not mortal.');
+describe('joining sentences', () => {
+  it('joins with and, or, if and iff', () => {
+    const left = about(name('socrates'), atom('Mortal'));
+    const right = about(name('plato'), atom('Happy'));
+    expect(say({ kind: 'and', left, right })).toBe('Socrates is mortal, and Plato is happy.');
+    expect(say({ kind: 'or', left, right })).toBe('Socrates is mortal, or Plato is happy.');
+    expect(say({ kind: 'impl', left, right })).toBe('If Socrates is mortal, then Plato is happy.');
+    expect(say({ kind: 'iff', left, right })).toBe(
+      'Socrates is mortal if and only if Plato is happy.',
+    );
   });
 
-  it('builds the four formulas', () => {
-    const cases: Array<[string, string]> = [
-      ['e.everything', '∀x Mortal(x)'],
-      ['s.something', '∃x Mortal(x)'],
-      ['n.nothing', '∀x ¬Mortal(x)'],
-      ['sn.there', '∃x ¬Mortal(x)'],
-    ];
-    for (const [id, source] of cases) {
-      expect(formulaKey(formulaOf(pattern(id), { A: 'Mortal' }))).toBe(formulaKey(formula(source)));
-    }
-  });
-
-  it('lets a compound be said under everything but not in a denial', () => {
-    expect(
-      say(pattern('e.everything'), {
-        A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Happy' }] },
-      }),
-    ).toBe('Everything is both mortal and happy.');
-    expect(
-      missingForms(
-        pattern('sn.there'),
-        { A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Happy' }] } },
-        vocabulary,
-      ).length,
-    ).toBeGreaterThan(0);
+  it('denies a whole sentence', () => {
+    expect(say({ kind: 'not', inner: about(name('socrates'), atom('Mortal')) })).toBe(
+      'It is not the case that Socrates is mortal.',
+    );
   });
 });
 
-describe('custom patterns', () => {
-  it('rejects a wording that says nothing about one of the parts', () => {
-    const problems = validatePattern({ id: 'x', shape: 'universal', template: 'Every {A.noun} is fine' });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/never mentions/);
+describe('wording choices', () => {
+  it('offers subject wordings that apply', () => {
+    const texts = subjectWordingOptions(np('every', 'x', atom('Man')), vocabulary).map(
+      (option) => option.text,
+    );
+    expect(texts).toContain('Every man');
+    expect(texts).toContain('All men');
+    expect(texts).toContain('Everyone who is a man');
   });
 
-  it('rejects a blank it cannot fill', () => {
-    const problems = validatePattern({
-      id: 'x',
-      shape: 'universal',
-      template: 'Every {A.noun} {B.banana}',
-    });
-    expect(problems.length).toBeGreaterThan(0);
+  it('offers object wordings that apply', () => {
+    const texts = objectWordingOptions(np('some', 'x', atom('Rich')), vocabulary).map(
+      (option) => option.text,
+    );
+    expect(texts).toContain('a rich person');
+    expect(texts).toContain('someone who is rich');
   });
 
-  it('accepts a wording that puts the parts in a different order', () => {
-    const problems = validatePattern({
-      id: 'x',
-      shape: 'universal',
-      template: 'Only {B.nouns} {A.many}',
-    });
-    expect(problems).toEqual([]);
+  it('lists the sentence wordings', () => {
+    const texts = sentenceWordingOptions(about(name('socrates'), atom('Mortal')), vocabulary).map(
+      (option) => option.text,
+    );
+    expect(texts).toEqual(['Socrates is mortal.']);
+  });
+
+  it('explains a missing word instead of building', () => {
+    const built = materialize(about(name('socrates'), atom('Unknown')), vocabulary);
+    expect('error' in built && built.error).toContain('Unknown');
   });
 });
 
-describe('shapes match the parser', () => {  it('builds predication, existential and identity', () => {
-    expect(
-      formulaKey(SHAPES.predication.build(fillsFrom({ words: { A: 'Man' }, constants: { C: 'socrates' } }))),
-    ).toBe(formulaKey(formula('Man(socrates)')));
-    expect(
-      formulaKey(SHAPES.existential.build(fillsFrom({ words: { A: 'Man', B: 'Mortal' } }))),
-    ).toBe(formulaKey(formula('∃x(Man(x) ∧ Mortal(x))')));
-    expect(
-      formulaKey(SHAPES.identity.build(fillsFrom({ constants: { C: 'socrates', D: 'plato' } }))),
-    ).toBe(formulaKey(formula('socrates = plato')));
-    expect(
-      formulaKey(SHAPES.definition.build(fillsFrom({ words: { A: 'Man', B: 'Mortal' } }))),
-    ).toBe(formulaKey(formula('∀x(Man(x) ↔ Mortal(x))')));
+describe('missing forms', () => {
+  it('keeps an unavailable wording out of the list', () => {
+    const texts = subjectWordingOptions(np('every', 'x', { kind: 'and', left: atom('Man'), right: atom('Rich') }), vocabulary).map(
+      (option) => option.id,
+    );
+    expect(texts).not.toContain('every-noun');
+    expect(texts).toContain('everyone-who');
+  });
+
+  it('says what a passive relation needs', () => {
+    const noPassive: Vocabulary = {
+      ...vocabulary,
+      words: { ...vocabulary.words, Knows: { ...vocabulary.words.Knows, passive: undefined } },
+    };
+    const built = materialize(
+      about(name('plato'), { kind: 'atom', pred: 'Knows', objects: [name('socrates')], passive: true }),
+      noPassive,
+    );
+    expect('error' in built && built.error).toContain('passive');
   });
 });

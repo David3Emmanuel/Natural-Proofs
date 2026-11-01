@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Formula } from '../logic/ast';
-import { And, Atom, Not, V, collectSignature, formulaKey, isClosed } from '../logic/ast';
+import { Not, collectSignature, formulaKey, isClosed } from '../logic/ast';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { findSituation } from '../logic/search';
@@ -8,8 +8,8 @@ import { evaluate, isCountermodel } from '../logic/eval';
 import { checkArgument, checkConclusion } from '../logic/entailment';
 import { generateCandidates, suggestAssumptions } from '../logic/abduction';
 import { describeSentence } from '../logic/describe';
-import { SHAPES, fillsFrom } from '../logic/shapes';
-import type { PhraseBook, Vocabulary, Word } from '../types';
+import { sentenceFormula } from '../logic/phrase';
+import type { PhraseBook, Predicate, Sentence, Term, Vocabulary, Word } from '../types';
 
 function formula(source: string): Formula {
   const result = parseFormula(source);
@@ -408,57 +408,102 @@ describe('hidden assumptions', () => {
   });
 });
 
-describe('shapes', () => {
-  it('builds the same formula from words as the parser does', () => {
-    const built = SHAPES.universal.build(
-      fillsFrom({ words: { A: 'Man', B: 'Mortal' } }),
-    );
-    expect(formulaKey(built)).toBe(formulaKey(formula('∀x(Man(x) → Mortal(x))')));
+describe('phrase trees', () => {
+  const np = (
+    quantifier: 'every' | 'some' | 'no',
+    variable: string,
+    where?: Predicate,
+  ): Extract<Term, { kind: 'np' }> => ({ kind: 'np', quantifier, variable, where });
+  const atom = (pred: string, objects: Term[] = []): Predicate => ({ kind: 'atom', pred, objects });
+  const about = (subject: Term, predicate: Predicate): Sentence => ({
+    kind: 'predication',
+    subject,
+    predicate,
+  });
+  const name = (symbol: string): Term => ({ kind: 'name', symbol });
+  const withKnows = (): Vocabulary => {
+    const vocabulary = words();
+    vocabulary.words.Knows = {
+      symbol: 'Knows',
+      arity: 2,
+      label: 'knows',
+      one: 'knows',
+      many: 'knows',
+      noun: 'knower',
+      nouns: 'knowers',
+      passive: 'is known by',
+    };
+    vocabulary.words.Rich = {
+      symbol: 'Rich',
+      arity: 1,
+      label: 'rich',
+      one: 'is rich',
+      many: 'are rich',
+      noun: 'rich person',
+      nouns: 'rich people',
+    };
+    return vocabulary;
+  };
+
+  it('builds a universal from a kind and a predicate', () => {
+    const built = sentenceFormula(about(np('every', 'x', atom('Man')), atom('Mortal')), words());
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('∀x(Man(x) → Mortal(x))')));
   });
 
-  it('reads a formula back in the vocabulary words', () => {
-    const reading = describeSentence(formula('∀x(Man(x) → Mortal(x))'), book(words()));
-    expect(reading).toBe('Every man is mortal.');
+  it('builds a negated predicate as "no"', () => {
+    const built = sentenceFormula(about(np('no', 'x', atom('Man')), atom('Mortal')), words());
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('∀x(Man(x) → ¬Mortal(x))')));
   });
 
   it('builds a definition as a biconditional over one kind', () => {
-    const built = SHAPES.definition.build(fillsFrom({ words: { A: 'Man', B: 'Mortal' } }));
-    expect(formulaKey(built)).toBe(formulaKey(formula('∀x(Man(x) ↔ Mortal(x))')));
-  });
-
-  it('reads a definition back in the vocabulary words', () => {
-    const reading = describeSentence(formula('∀x(Man(x) ↔ Mortal(x))'), book(words()));
-    expect(reading).toBe('A thing is a man exactly when it is mortal.');
-  });
-
-  it('applies a condition to the subject', () => {
-    const about = (left: string, right?: string): Formula =>
-      right
-        ? And(Atom(left, [V('x')]), Atom(right, [V('x')]))
-        : Atom(left, [V('x')]);
-
-    const predication = SHAPES.predication.build(
-      fillsFrom({ constants: { C: 'socrates' }, conditions: { A: about('Mortal', 'Greek') } }),
+    const built = sentenceFormula(
+      { kind: 'definition', defined: 'Man', variable: 'x', body: atom('Mortal') },
+      words(),
     );
-    expect(formulaKey(predication)).toBe(
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('∀x(Man(x) ↔ Mortal(x))')));
+  });
+
+  it('quantifies an object noun phrase inside the predicate', () => {
+    const built = sentenceFormula(
+      about(np('every', 'x', atom('Man')), atom('Knows', [np('some', 'y', atom('Rich'))])),
+      withKnows(),
+    );
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(
+      formulaKey(formula('∀x(Man(x) → ∃y(Rich(y) ∧ Knows(x, y)))')),
+    );
+  });
+
+  it('puts a passive subject last', () => {
+    const built = sentenceFormula(
+      about(name('plato'), { kind: 'atom', pred: 'Knows', objects: [name('socrates')], passive: true }),
+      withKnows(),
+    );
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('Knows(socrates, plato)')));
+  });
+
+  it('builds a compound predicate about the subject', () => {
+    const built = sentenceFormula(
+      about(name('socrates'), { kind: 'and', left: atom('Mortal'), right: atom('Greek') }),
+      words(),
+    );
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(
       formulaKey(formula('Mortal(socrates) ∧ Greek(socrates)')),
     );
+  });
 
-    const universal = SHAPES.universal.build(
-      fillsFrom({ words: { A: 'Man' }, conditions: { B: about('Mortal', 'Greek') } }),
+  it('reads formulas back in the vocabulary words', () => {
+    expect(describeSentence(formula('∀x(Man(x) → Mortal(x))'), book(words()))).toBe(
+      'Every man is mortal.',
     );
-    expect(formulaKey(universal)).toBe(
-      formulaKey(formula('∀x(Man(x) → (Mortal(x) ∧ Greek(x)))')),
-    );
-
-    const definition = SHAPES.definition.build(
-      fillsFrom({
-        conditions: { A: about('Depressed'), B: about('Sad', 'LosesInterest') },
-      }),
-    );
-    expect(formulaKey(definition)).toBe(
-      formulaKey(formula('∀x(Depressed(x) ↔ (Sad(x) ∧ LosesInterest(x)))')),
-    );
+    expect(
+      describeSentence(formula('∀x(Man(x) ↔ Mortal(x))'), book(words())),
+    ).toBe('A thing is a man exactly when it is mortal.');
   });
 
   it('reads a compound predicate back in the vocabulary words', () => {
@@ -474,6 +519,14 @@ describe('shapes', () => {
     expect(describeSentence(formula('∀x(Man(x) ↔ (Mortal(x) ∧ Greek(x)))'), book(words()))).toBe(
       'A thing is a man exactly when it is mortal and a Greek.',
     );
+  });
+
+  it('explains an arity mismatch instead of building', () => {
+    const built = sentenceFormula(
+      about(name('socrates'), { kind: 'atom', pred: 'Knows', objects: [] }),
+      withKnows(),
+    );
+    expect('error' in built).toBe(true);
   });
 });
 

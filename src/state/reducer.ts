@@ -1,14 +1,12 @@
 import type { NamedThing, Vocabulary, Word } from '../types';
 import type { ArgumentDoc, Claim, ClaimListId } from './argument';
 import { claimsOf, withList } from './argument';
-import type { Pattern } from '../surface/patterns';
 import { EXAMPLES } from './examples';
 import { loadState } from './storage';
 
 export interface WorkspaceState {
   doc: ArgumentDoc;
   vocabulary: Vocabulary;
-  customPatterns: Pattern[];
   showFormulas: boolean;
 }
 
@@ -26,8 +24,6 @@ export type Action =
   | { type: 'remove-word'; symbol: string }
   | { type: 'upsert-thing'; thing: NamedThing }
   | { type: 'remove-thing'; symbol: string }
-  | { type: 'add-pattern'; pattern: Pattern }
-  | { type: 'remove-pattern'; id: string }
   | { type: 'toggle-formulas' };
 
 export function initialState(): WorkspaceState {
@@ -36,12 +32,11 @@ export function initialState(): WorkspaceState {
     return {
       doc: stored.doc,
       vocabulary: stored.vocabulary,
-      customPatterns: stored.customPatterns,
       showFormulas: stored.showFormulas,
     };
   }
   const example = EXAMPLES[0].build();
-  return { doc: example.doc, vocabulary: example.vocabulary, customPatterns: [], showFormulas: true };
+  return { doc: example.doc, vocabulary: example.vocabulary, showFormulas: true };
 }
 
 function updateList(
@@ -58,7 +53,7 @@ export function reducer(state: WorkspaceState, action: Action): WorkspaceState {
       const example = EXAMPLES.find((item) => item.id === action.id);
       if (!example) return state;
       const built = example.build();
-      return { ...state, doc: built.doc, vocabulary: built.vocabulary, customPatterns: state.customPatterns };
+      return { ...state, doc: built.doc, vocabulary: built.vocabulary };
     }
     case 'load-state':
       return action.state;
@@ -135,15 +130,6 @@ export function reducer(state: WorkspaceState, action: Action): WorkspaceState {
       delete constants[action.symbol];
       return { ...state, vocabulary: { ...state.vocabulary, constants } };
     }
-    case 'add-pattern': {
-      const others = state.customPatterns.filter((pattern) => pattern.id !== action.pattern.id);
-      return { ...state, customPatterns: [...others, action.pattern] };
-    }
-    case 'remove-pattern':
-      return {
-        ...state,
-        customPatterns: state.customPatterns.filter((pattern) => pattern.id !== action.id),
-      };
     case 'toggle-formulas':
       return { ...state, showFormulas: !state.showFormulas };
     default:

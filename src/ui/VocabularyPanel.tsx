@@ -1,50 +1,31 @@
 import { useState } from 'react';
-import type { NamedThing, ShapeId, Vocabulary, Word } from '../types';
-import type { Pattern } from '../surface/patterns';
-import { SEED_PATTERNS, validatePattern } from '../surface/patterns';
-import { SHAPES } from '../logic/shapes';
+import type { NamedThing, Vocabulary, Word } from '../types';
 import { createWord, slugify, uniqueSymbol, withPhrasing } from '../state/vocabulary';
 import { pluralize } from '../surface/plural';
 
 interface VocabularyPanelProps {
   open: boolean;
   vocabulary: Vocabulary;
-  customPatterns: Pattern[];
   onClose(): void;
   onUpsertWord(word: Word): void;
   onRemoveWord(symbol: string): void;
   onUpsertThing(thing: NamedThing): void;
   onRemoveThing(symbol: string): void;
-  onAddPattern(pattern: Pattern): void;
-  onRemovePattern(id: string): void;
 }
-
-const ROLE_TOKENS: Record<string, string[]> = {
-  word: ['noun', 'nouns', 'one', 'many', 'a', 'notOne', 'notMany'],
-  word2: ['one', 'passive'],
-  constant: ['name'],
-  claim: ['text'],
-};
 
 export function VocabularyPanel({
   open,
   vocabulary,
-  customPatterns,
   onClose,
   onUpsertWord,
   onRemoveWord,
   onUpsertThing,
   onRemoveThing,
-  onAddPattern,
-  onRemovePattern,
 }: VocabularyPanelProps) {
   const [label, setLabel] = useState('');
   const [phrase, setPhrase] = useState('');
   const [arity, setArity] = useState<1 | 2>(1);
   const [thingName, setThingName] = useState('');
-  const [patternShape, setPatternShape] = useState<ShapeId>('universal');
-  const [patternTemplate, setPatternTemplate] = useState('');
-  const [patternProblems, setPatternProblems] = useState<string[]>([]);
 
   if (!open) return null;
 
@@ -67,13 +48,6 @@ export function VocabularyPanel({
     setThingName('');
   };
 
-  const allPatterns = [...SEED_PATTERNS, ...customPatterns];  const shapesWithPatterns = Object.values(SHAPES).filter((shape) =>
-    allPatterns.some((pattern) => pattern.shape === shape.id),
-  );
-  const tokenHint = SHAPES[patternShape].roles
-    .map((role) => ROLE_TOKENS[role.kind].map((form) => `{${role.id}.${form}}`).join(' '))
-    .join('  ·  ');
-
   /** Renaming a word updates the noun forms that were only ever derived from it,
    * so "every ___" never keeps saying the old name. */
   const renameWord = (word: Word, label: string): void => {
@@ -84,20 +58,6 @@ export function VocabularyPanel({
       next.nouns = pluralize(label);
     }
     onUpsertWord(next);
-  };
-
-  const addPattern = (): void => {
-    const draft: Pattern = {
-      id: `custom-${Date.now()}`,
-      shape: patternShape,
-      template: patternTemplate.trim(),
-      seed: false,
-    };
-    const problems = validatePattern(draft);
-    setPatternProblems(problems);
-    if (problems.length > 0) return;
-    onAddPattern(draft);
-    setPatternTemplate('');
   };
 
   return (
@@ -258,84 +218,6 @@ export function VocabularyPanel({
               Add
             </button>
           </div>
-
-          <h3>Sentence patterns</h3>
-          <p className="hint">
-            These are the frames the app fills with your words. The built-in ones are fixed; add
-            your own for a wording none of them covers.
-          </p>
-          <ul className="pattern-list">
-            {shapesWithPatterns.map((shape) => (
-              <li key={shape.id} className="pattern-group">
-                <h4>{shape.label}</h4>
-                {allPatterns
-                  .filter((pattern) => pattern.shape === shape.id)
-                  .map((pattern) => (
-                    <div key={pattern.id} className="pattern-row">
-                      {pattern.seed ? (
-                        <span className="mono pattern-row__template">{pattern.template}</span>
-                      ) : (
-                        <input
-                          className="mono pattern-row__template"
-                          value={pattern.template}
-                          aria-label={`The wording for ${shape.label}`}
-                          onChange={(event) => onAddPattern({ ...pattern, template: event.target.value })}
-                        />
-                      )}
-                      {pattern.seed ? (
-                        <span className="tag">built in</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link link--danger"
-                          onClick={() => onRemovePattern(pattern.id)}
-                        >
-                          remove
-                        </button>
-                      )}
-                    </div>
-                  ))}
-              </li>
-            ))}
-          </ul>
-
-          <div className="pattern-add">
-            <label>
-              <span>Kind of sentence</span>
-              <select
-                value={patternShape}
-                onChange={(event) => setPatternShape(event.target.value as ShapeId)}
-              >
-                {Object.values(SHAPES).map((shape) => (
-                  <option key={shape.id} value={shape.id}>
-                    {shape.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="pattern-add__template">
-              <span>Your wording</span>
-              <input
-                className="mono"
-                value={patternTemplate}
-                onChange={(event) => setPatternTemplate(event.target.value)}
-                placeholder="Every {A.noun} {B.one}"
-              />
-            </label>
-            <button type="button" className="button button--small" onClick={addPattern}>
-              Add
-            </button>
-          </div>
-          <p className="hint hint--quiet">
-            Blanks for this kind: <span className="mono">{tokenHint}</span>
-          </p>
-          {patternProblems.length > 0 && (
-            <ul className="error-list">
-              {patternProblems.map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          )}
         </div>
       </div>
     </div>

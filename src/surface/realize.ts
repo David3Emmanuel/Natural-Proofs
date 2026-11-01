@@ -1,113 +1,218 @@
-import type { Condition, Sentence, SentenceFill, Vocabulary, Word } from '../types';
-import { isCondition } from '../types';
-import { SHAPES } from '../logic/shapes';
-import type { Pattern } from './patterns';
-import { parseTemplate } from './patterns';
-import { baseVerb, capitalize, negatePhrase, stripFinalPeriod, withArticle } from './plural';
+import type { Predicate, Sentence, Term, Vocabulary, Word } from '../types';
+import { IDENTITY } from '../logic/phrase';
+import { capitalize, negatePhrase, stripFinalPeriod, swapNumber } from './plural';
 
 export class RealizeError extends Error {}
 
 const COPULA = /^(is|are|has|have|does|do|was|were)\b\s*(.*)$/i;
 
-/**
- * A condition as a predicate phrase: "is both mortal and Greek", "is depressed
- * and has interest", "is not mortal and is Greek". The copula is shared only
- * when every clause is positive and starts with the same one.
- */
-export function realizeCondition(
-  condition: Condition,
+function wordOf(symbol: string, vocabulary: Vocabulary): Word {
+  const word = vocabulary.words[symbol];
+  if (!word) throw new RealizeError(`The word “${symbol}” isn't in the vocabulary.`);
+  return word;
+}
+
+function nameOf(symbol: string, vocabulary: Vocabulary): string {
+  return vocabulary.constants[symbol]?.name ?? symbol;
+}
+
+function singleAtom(predicate: Predicate | undefined): predicate is Extract<Predicate, { kind: 'atom' }> {
+  return Boolean(
+    predicate &&
+      predicate.kind === 'atom' &&
+      !predicate.passive &&
+      predicate.objects.length === 0 &&
+      predicate.pred !== IDENTITY,
+  );
+}
+
+function formOf(word: Word, number: 'one' | 'many'): string {
+  return number === 'many' ? word.many || word.one : word.one;
+}
+
+/* ---------- phrases ---------- */
+
+export function predicatePhrase(
+  predicate: Predicate,
   vocabulary: Vocabulary,
-  form: 'one' | 'many',
+  number: 'one' | 'many',
 ): string {
-  const phrases = condition.clauses.map((clause) => {
-    const word = vocabulary.words[clause.symbol];
-    if (!word) throw new RealizeError(`The word “${clause.symbol}” isn't in the vocabulary.`);
-    const base = form === 'many' ? word.many || word.one : word.one;
-    return clause.negated ? negatePhrase(base, form === 'many') : base;
-  });
-  const matches = phrases.map((phrase) => COPULA.exec(phrase));
-  const shared =
-    condition.clauses.every((clause) => !clause.negated) &&
-    matches.every((match) => match && match[1].toLowerCase() === matches[0]?.[1].toLowerCase());
-  if (shared) {
-    const copula = matches[0]![1];
-    const complements = matches.map((match) => match![2]);
-    if (condition.connective === 'and' && complements.length === 2) {
-      return `${copula} both ${complements[0]} and ${complements[1]}`;
+  if (predicate.kind === 'not') {
+    if (predicate.inner.kind !== 'atom') {
+      throw new RealizeError('A compound cannot be denied inside a predicate; deny the whole sentence.');
     }
-    return `${copula} ${complements.join(` ${condition.connective} `)}`;
+    return negatePhrase(predicatePhrase(predicate.inner, vocabulary, number), number === 'many');
   }
-  return phrases.join(` ${condition.connective} `);
+
+  if (predicate.kind === 'and' || predicate.kind === 'or') {
+    const parts = [predicate.left, predicate.right].map((child) => ({
+      phrase: predicatePhrase(child, vocabulary, number),
+      simple: child.kind === 'atom',
+    }));
+    if (parts.every((part) => part.simple)) {
+      const matches = parts.map((part) => COPULA.exec(part.phrase));
+      if (matches.every((match) => match && match[1].toLowerCase() === matches[0]?.[1].toLowerCase())) {
+        const copula = matches[0]![1];
+        const complements = matches.map((match) => match![2]);
+        const connector = predicate.kind === 'and' ? 'and' : 'or';
+        if (predicate.kind === 'and' && complements.length === 2) {
+          return `${copula} both ${complements[0]} and ${complements[1]}`;
+        }
+        return `${copula} ${complements.join(` ${connector} `)}`;
+      }
+    }
+    return parts.map((part) => part.phrase).join(` ${predicate.kind === 'and' ? 'and' : 'or'} `);
+  }
+
+  const atom = predicate as Extract<Predicate, { kind: 'atom' }>;
+  if (atom.pred === IDENTITY) {
+    if (atom.objects.length !== 1 || atom.objects[0].kind !== 'name' || atom.passive) {
+      throw new RealizeError('“is the same as” needs one name.');
+    }
+    return `${number === 'one' ? 'is' : 'are'} ${nameOf(atom.objects[0].symbol, vocabulary)}`;
+  }
+
+  const word = wordOf(atom.pred, vocabulary);
+  if (word.arity !== 1 + atom.objects.length) {
+    throw new RealizeError(`“${word.label}” doesn't take that many things.`);
+  }
+
+  const objectTexts = atom.objects.map((object) => objectPhrase(object, vocabulary));
+  if (atom.passive) {
+    if (!word.passive) throw new RealizeError(`“${word.label}” has no passive form yet.`);
+    if (objectTexts.length !== 1) throw new RealizeError('Only a two-place word can be passive.');
+    const passive = number === 'many' ? swapNumber(word.passive) : word.passive;
+    return `${passive} ${objectTexts[0]}`;
+  }
+  const phrase = formOf(word, number);
+  return objectTexts.length === 0 ? phrase : `${phrase} ${objectTexts.join(', ')}`;
 }
 
-function formOf(word: Word, form: string): string {
-  switch (form) {
-    case 'noun':
-      return word.noun || word.label;
-    case 'nouns':
-      return word.nouns || word.noun || word.label;
-    case 'a':
-      return withArticle(word.noun || word.label);
-    case 'one':
-      return word.one;
-    case 'many':
-      return word.many || word.one;
-    case 'notOne':
-      return negatePhrase(word.one, false);
-    case 'notMany':
-      return negatePhrase(word.many || word.one, true);
-    case 'base':
-      return baseVerb(word.one);
-    case 'passive':
-      if (!word.passive) throw new RealizeError(`“${word.label}” has no way of being said in the passive.`);
-      return word.passive;
-    default:
-      throw new RealizeError(`I don't know how to say “${form}” for “${word.label}”.`);
+export function objectPhrase(term: Term, vocabulary: Vocabulary): string {
+  if (term.kind === 'name') return nameOf(term.symbol, vocabulary);
+  if (term.kind === 'var') return 'them';
+  const { quantifier, where } = term;
+  if (!where) {
+    return quantifier === 'every' ? 'everyone' : quantifier === 'some' ? 'someone' : 'no one';
   }
+  const id = term.wording ?? defaultObjectWording(term);
+  if (id === 'everyone-who') return `everyone who ${predicatePhrase(where, vocabulary, 'one')}`;
+  if (id === 'someone-who') return `someone who ${predicatePhrase(where, vocabulary, 'one')}`;
+  if (id === 'no-one-who') return `no one who ${predicatePhrase(where, vocabulary, 'one')}`;
+  if (!singleAtom(where)) throw new RealizeError('That restriction has no noun form.');
+  const word = wordOf(where.pred, vocabulary);
+  if (id === 'a-noun' || (id === 'some-noun' && quantifier === 'some')) {
+    return `${quantifier === 'some' ? 'a' : 'some'} ${word.noun}`;
+  }
+  if (id === 'every-noun') return `every ${word.noun}`;
+  if (id === 'no-noun') return `no ${word.noun}`;
+  throw new RealizeError('That wording cannot say this noun phrase.');
 }
 
-/** Render a sentence tree, recursively, in the vocabulary's own words. */
+interface SubjectPhrase {
+  text: string;
+  number: 'one' | 'many';
+}
+
+export function subjectPhrase(term: Term, vocabulary: Vocabulary): SubjectPhrase {
+  if (term.kind === 'name') return { text: nameOf(term.symbol, vocabulary), number: 'one' };
+  if (term.kind === 'var') return { text: 'it', number: 'one' };
+
+  const { quantifier, where } = term;
+  if (!where) {
+    const text = quantifier === 'every' ? 'Everything' : quantifier === 'some' ? 'Something' : 'Nothing';
+    return { text, number: 'one' };
+  }
+
+  const id = term.wording ?? defaultSubjectWording(term);
+  if (id === 'everyone-who') return { text: `Everyone who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
+  if (id === 'someone-who') return { text: `Someone who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
+  if (id === 'no-one-who') return { text: `No one who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
+  if (!singleAtom(where)) throw new RealizeError('That restriction has no noun form.');
+  const word = wordOf(where.pred, vocabulary);
+  if (id === 'every-noun') return { text: `Every ${word.noun}`, number: 'one' };
+  if (id === 'all-nouns') return { text: `All ${word.nouns}`, number: 'many' };
+  if (id === 'some-noun') return { text: `Some ${word.noun}`, number: 'one' };
+  if (id === 'no-noun') return { text: `No ${word.noun}`, number: 'one' };
+  throw new RealizeError('That wording cannot say this subject.');
+}
+
+/* ---------- default wordings ---------- */
+
+export function defaultSubjectWording(term: Extract<Term, { kind: 'np' }>): string {
+  if (!term.where) {
+    return term.quantifier === 'every' ? 'everything' : term.quantifier === 'some' ? 'something' : 'nothing';
+  }
+  if (singleAtom(term.where)) {
+    return term.quantifier === 'every' ? 'every-noun' : term.quantifier === 'some' ? 'some-noun' : 'no-noun';
+  }
+  return term.quantifier === 'every' ? 'everyone-who' : term.quantifier === 'some' ? 'someone-who' : 'no-one-who';
+}
+
+export function defaultObjectWording(term: Extract<Term, { kind: 'np' }>): string {
+  if (!term.where) {
+    return term.quantifier === 'every' ? 'everyone' : term.quantifier === 'some' ? 'someone' : 'no-one';
+  }
+  if (singleAtom(term.where)) {
+    return term.quantifier === 'every' ? 'every-noun' : term.quantifier === 'some' ? 'a-noun' : 'no-noun';
+  }
+  return term.quantifier === 'every' ? 'everyone-who' : term.quantifier === 'some' ? 'someone-who' : 'no-one-who';
+}
+
+/* ---------- sentences ---------- */
+
 export function realizeSentence(sentence: Sentence, vocabulary: Vocabulary): string {
-  const shape = SHAPES[sentence.shape];
-  if (!shape) throw new RealizeError(`I don't know the shape “${sentence.shape}”.`);
-  const roles = new Map(shape.roles.map((role) => [role.id, role]));
+  return tidy(renderSentence(sentence, vocabulary));
+}
 
-  const tokens = parseTemplate(sentence.template);
-  let out = '';
-  let cursor = 0;
-  for (const token of tokens) {
-    out += sentence.template.slice(cursor, token.index);
-    cursor = token.index + token.raw.length;
-
-    const role = roles.get(token.role);
-    if (!role) throw new RealizeError(`“${token.raw}” refers to a part this sentence doesn't have.`);
-    const value = sentence.fills[token.role];
-    if (value === undefined) throw new RealizeError(`Nothing has been chosen for ${role.prompt}.`);
-
-    if (typeof value === 'string') {
-      if (role.kind === 'constant') {
-        out += vocabulary.constants[value]?.name ?? value;
-      } else {
-        const word = vocabulary.words[value];
-        if (!word) throw new RealizeError(`The word “${value}” isn't in the vocabulary.`);
-        out += formOf(word, token.form);
+function renderSentence(sentence: Sentence, vocabulary: Vocabulary): string {
+  switch (sentence.kind) {
+    case 'predication': {
+      if (sentence.wording === 'only') {
+        const subject = sentence.subject;
+        const predicate = sentence.predicate;
+        if (subject.kind !== 'np' || !singleAtom(subject.where) || subject.quantifier !== 'every') {
+          throw new RealizeError('“Only …” needs a single kind as its subject.');
+        }
+        if (!singleAtom(predicate)) throw new RealizeError('“Only …” needs a single kind as its predicate.');
+        const predicateWord = wordOf(predicate.pred, vocabulary);
+        const subjectWord = wordOf(subject.where.pred, vocabulary);
+        return `Only ${predicateWord.nouns} ${subjectWord.many}`;
       }
-    } else if (isCondition(value)) {
-      if (token.form === 'notOne' || token.form === 'notMany') {
-        throw new RealizeError(
-          'This wording denies the whole predicate; say “It is not the case that …” instead.',
-        );
-      }
-      if (token.form !== 'one' && token.form !== 'many') {
-        throw new RealizeError(`A compound can't be said in the “${token.form}” form here.`);
-      }
-      out += realizeCondition(value, vocabulary, token.form);
-    } else {
-      out += stripFinalPeriod(realizeSentence(value, vocabulary));
+      const subject = subjectPhrase(sentence.subject, vocabulary);
+      return `${subject.text} ${predicatePhrase(sentence.predicate, vocabulary, subject.number)}`;
+    }
+    case 'definition': {
+      const word = wordOf(sentence.defined, vocabulary);
+      if (word.arity !== 1) throw new RealizeError('A definition needs a one-place word.');
+      const connector = sentence.wording === 'thing-iff' ? 'if and only if' : 'exactly when';
+      return `A thing ${word.one} ${connector} it ${predicatePhrase(sentence.body, vocabulary, 'one')}`;
+    }
+    case 'not':
+      return `It is not the case that ${stripFinalPeriod(renderSentence(sentence.inner, vocabulary))}`;
+    case 'and': {
+      const left = stripFinalPeriod(renderSentence(sentence.left, vocabulary));
+      const right = stripFinalPeriod(renderSentence(sentence.right, vocabulary));
+      return sentence.wording === 'both' ? `Both ${left} and ${right}` : `${left}, and ${right}`;
+    }
+    case 'or': {
+      const left = stripFinalPeriod(renderSentence(sentence.left, vocabulary));
+      const right = stripFinalPeriod(renderSentence(sentence.right, vocabulary));
+      return sentence.wording === 'either' ? `Either ${left} or ${right}` : `${left}, or ${right}`;
+    }
+    case 'impl': {
+      const left = stripFinalPeriod(renderSentence(sentence.left, vocabulary));
+      const right = stripFinalPeriod(renderSentence(sentence.right, vocabulary));
+      return sentence.wording === 'then-if' ? `${right} if ${left}` : `If ${left}, then ${right}`;
+    }
+    case 'iff': {
+      const left = stripFinalPeriod(renderSentence(sentence.left, vocabulary));
+      const right = stripFinalPeriod(renderSentence(sentence.right, vocabulary));
+      return sentence.wording === 'exactly-when'
+        ? `${left} exactly when ${right}`
+        : `${left} if and only if ${right}`;
     }
   }
-  out += sentence.template.slice(cursor);
-  return tidy(out);
 }
 
 function tidy(sentence: string): string {
@@ -117,60 +222,86 @@ function tidy(sentence: string): string {
   return out;
 }
 
-/** Which forms a pattern needs, per role, so the composer can name what is missing. */
-export function missingForms(
-  pattern: Pattern,
-  fills: Record<string, SentenceFill>,
-  vocabulary: Vocabulary,
-): string[] {
-  const shape = SHAPES[pattern.shape];
-  if (!shape) return [`I don't know the shape “${pattern.shape}”.`];
-  const roles = new Map(shape.roles.map((role) => [role.id, role]));
-  const problems: string[] = [];
-  for (const token of parseTemplate(pattern.template)) {
-    const role = roles.get(token.role);
-    if (!role) continue;
-    const fill = fills[token.role];
-    if (fill === undefined) {
-      problems.push(`Choose ${role.prompt}.`);
-      continue;
-    }
-    if (isCondition(fill)) {
-      if (role.kind !== 'word' || role.form !== 'predicate') {
-        problems.push(`A compound can't be used for ${role.prompt}.`);
-        continue;
-      }
-      if (token.form === 'notOne' || token.form === 'notMany') {
-        problems.push('This wording denies the predicate; say “It is not the case that …” instead.');
-        continue;
-      }
-      for (const clause of fill.clauses) {
-        if (!vocabulary.words[clause.symbol]) {
-          problems.push('One of the words in this compound is missing from the vocabulary.');
-        }
-      }
-      continue;
-    }
-    if (typeof fill !== 'string') continue;
-    if (role.kind === 'word' || role.kind === 'word2') {
-      const word = vocabulary.words[fill];
-      if (!word) {
-        problems.push(`The word for ${role.prompt} is missing from the vocabulary.`);
-        continue;
-      }
-      if (token.form === 'passive' && !word.passive) {
-        problems.push(`“${word.label}” has no passive form yet. Add one in the vocabulary.`);
-      }
-    }
+/* ---------- wording options for the composer and the claim menu ---------- */
+
+function attempt<T extends { wording?: string }>(node: T, id: string, render: (node: T) => string): string | null {
+  try {
+    return render({ ...node, wording: id });
+  } catch {
+    return null;
   }
-  return [...new Set(problems)];
 }
 
-/** The wordings that can actually say this sentence's fills. */
-export function wordingsFor(
-  sentence: Sentence,
-  patterns: Pattern[],
+export function subjectWordingOptions(
+  term: Extract<Term, { kind: 'np' }>,
   vocabulary: Vocabulary,
-): Pattern[] {
-  return patterns.filter((pattern) => missingForms(pattern, sentence.fills, vocabulary).length === 0);
+): Array<{ id: string; text: string }> {
+  const ids = term.where
+    ? term.quantifier === 'every'
+      ? ['every-noun', 'all-nouns', 'everyone-who']
+      : term.quantifier === 'some'
+        ? ['some-noun', 'someone-who']
+        : ['no-noun', 'no-one-who']
+    : [term.quantifier === 'every' ? 'everything' : term.quantifier === 'some' ? 'something' : 'nothing'];
+  return ids
+    .map((id) => {
+      try {
+        const phrase = subjectPhrase({ ...term, wording: id }, vocabulary);
+        return { id, text: phrase.text };
+      } catch {
+        return null;
+      }
+    })
+    .filter((option): option is { id: string; text: string } => Boolean(option));
+}
+
+export function objectWordingOptions(
+  term: Extract<Term, { kind: 'np' }>,
+  vocabulary: Vocabulary,
+): Array<{ id: string; text: string }> {
+  const ids = term.where
+    ? term.quantifier === 'every'
+      ? ['every-noun', 'everyone-who']
+      : term.quantifier === 'some'
+        ? ['a-noun', 'someone-who']
+        : ['no-noun', 'no-one-who']
+    : [term.quantifier === 'every' ? 'everyone' : term.quantifier === 'some' ? 'someone' : 'no-one'];
+  return ids
+    .map((id) => {
+      try {
+        return { id, text: objectPhrase({ ...term, wording: id }, vocabulary) };
+      } catch {
+        return null;
+      }
+    })
+    .filter((option): option is { id: string; text: string } => Boolean(option));
+}
+
+export function sentenceWordingOptions(sentence: Sentence, vocabulary: Vocabulary): Array<{ id: string; text: string }> {
+  const ids: string[] =
+    sentence.kind === 'predication'
+      ? ['plain', 'only']
+      : sentence.kind === 'definition'
+        ? ['thing-exactly', 'thing-iff']
+        : sentence.kind === 'and'
+          ? ['comma-and']
+          : sentence.kind === 'or'
+            ? ['comma-or']
+            : sentence.kind === 'impl'
+              ? ['if-then', 'then-if']
+              : sentence.kind === 'iff'
+                ? ['iff', 'exactly-when']
+                : [];
+  let base: string;
+  try {
+    base = realizeSentence(sentence, vocabulary);
+  } catch {
+    return [];
+  }
+  const options: Array<{ id: string; text: string }> = [{ id: 'default', text: base }];
+  for (const id of ids) {
+    const text = attempt(sentence, id, (node) => realizeSentence(node, vocabulary));
+    if (text && !options.some((option) => option.text === text)) options.push({ id, text });
+  }
+  return options;
 }

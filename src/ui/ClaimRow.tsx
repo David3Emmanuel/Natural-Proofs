@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Claim, ClaimListId } from '../state/argument';
-import type { Pattern } from '../surface/patterns';
 import type { Vocabulary } from '../types';
 import type { ConclusionStatus } from '../logic/entailment';
 import { parseFormula } from '../logic/parser';
 import { pretty } from '../logic/pretty';
 import { formulaText } from '../state/vocabulary';
-import { realizeSentence, missingForms } from '../surface/realize';
+import { materialize } from '../state/argument';
+import { sentenceWordingOptions } from '../surface/realize';
 import { StatusBadge } from './StatusBadge';
 
 interface ClaimRowProps {
@@ -18,7 +18,6 @@ interface ClaimRowProps {
   reading?: string;
   /** Labels of other sentences that say the same thing. */
   duplicateWith: string[];
-  wordingOptions: Pattern[];
   vocabulary: Vocabulary;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -27,7 +26,8 @@ interface ClaimRowProps {
   onUpdate(patch: Partial<Claim>): void;
   onRemove(): void;
   onMove(direction: -1 | 1): void;
-  onChangeWording(pattern: Pattern): void;
+  /** Reopens the sentence builder. */
+  onEdit?(): void;
   /** Absent for definitions, which stay in their own list. */
   onTransfer?(): void;
   onDetails?: () => void;
@@ -48,7 +48,6 @@ export function ClaimRow({
   showFormulas,
   reading,
   duplicateWith,
-  wordingOptions,
   vocabulary,
   canMoveUp,
   canMoveDown,
@@ -57,7 +56,7 @@ export function ClaimRow({
   onUpdate,
   onRemove,
   onMove,
-  onChangeWording,
+  onEdit,
   onTransfer,
   onDetails,
 }: ClaimRowProps) {
@@ -99,27 +98,17 @@ export function ClaimRow({
     setEditingFormula(false);
   };
 
-  const wordingChoices = claim.sentence
-    ? wordingOptions
-        .filter((option) => missingForms(option, claim.sentence!.fills, vocabulary).length === 0)
-        .map((option) => {
-          let sentence = option.template;
-          try {
-            sentence = realizeSentence(
-              {
-                ...claim.sentence!,
-                patternId: option.id,
-                template: option.template,
-                negated: option.negated,
-              },
-              vocabulary,
-            );
-          } catch {
-            // fall back to the template when a word form is missing
-          }
-          return { option, sentence };
-        })
-    : [];
+  const wordingChoices = claim.sentence ? sentenceWordingOptions(claim.sentence, vocabulary) : [];
+  const currentWording = claim.sentence?.wording ?? 'default';
+
+  const chooseWording = (id: string): void => {
+    if (!claim.sentence) return;
+    const sentence = { ...claim.sentence, wording: id === 'default' ? undefined : id };
+    const built = materialize(sentence, vocabulary);
+    if ('error' in built) return;
+    onUpdate({ sentence, formula: built.formula, text: built.text, source: 'built' });
+    setWordingOpen(false);
+  };
 
   const showReading = Boolean(reading) && normalize(reading!) !== normalize(claim.text);
   const kindWord = role === 'premises' ? 'premise' : 'conclusion';
@@ -201,6 +190,11 @@ export function ClaimRow({
               {role === 'premises' ? 'move to conclusions' : 'move to premises'}
             </button>
           )}
+          {!editingFormula && claim.sentence && onEdit && (
+            <button type="button" className="link" onClick={onEdit}>
+              edit
+            </button>
+          )}
           {!editingFormula && (
             <button type="button" className="link" onClick={openFormula}>
               formula
@@ -219,19 +213,16 @@ export function ClaimRow({
               </button>
               {wordingOpen && (
                 <ul role="listbox" aria-label="Another way to say it">
-                  {wordingChoices.map(({ option, sentence }) => (
+                  {wordingChoices.map((option) => (
                     <li key={option.id}>
                       <button
                         type="button"
                         role="option"
-                        aria-selected={option.id === claim.sentence?.patternId}
-                        className={`wording-option ${option.id === claim.sentence?.patternId ? 'wording-option--on' : ''}`}
-                        onClick={() => {
-                          onChangeWording(option);
-                          setWordingOpen(false);
-                        }}
+                        aria-selected={option.id === currentWording}
+                        className={`wording-option ${option.id === currentWording ? 'wording-option--on' : ''}`}
+                        onClick={() => chooseWording(option.id)}
                       >
-                        {sentence}
+                        {option.text}
                       </button>
                     </li>
                   ))}

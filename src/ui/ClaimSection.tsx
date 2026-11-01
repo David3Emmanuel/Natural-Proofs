@@ -1,6 +1,5 @@
 import type { Claim, ClaimListId } from '../state/argument';
 import { claimLabel } from '../state/argument';
-import type { Pattern } from '../surface/patterns';
 import type { Vocabulary } from '../types';
 import type { ConclusionStatus } from '../logic/entailment';
 import { ClaimRow } from './ClaimRow';
@@ -16,12 +15,11 @@ interface ClaimSectionProps {
   labels: Record<string, string>;
   badges?: Record<string, ConclusionStatus>;
   focusedId?: string | null;
-  patterns: Pattern[];
   vocabulary: Vocabulary;
   onUpdate(id: string, patch: Partial<Claim>): void;
   onRemove(id: string): void;
   onMove(id: string, direction: -1 | 1): void;
-  onChangeWording(id: string, pattern: Pattern): void;
+  onEdit?(id: string): void;
   /** Absent for definitions, which stay in their own list. */
   onTransfer?(id: string): void;
   onDetails?(id: string): void;
@@ -40,12 +38,11 @@ export function ClaimSection({
   labels,
   badges,
   focusedId,
-  patterns,
   vocabulary,
   onUpdate,
   onRemove,
   onMove,
-  onChangeWording,
+  onEdit,
   onTransfer,
   onDetails,
   onAdd,
@@ -71,7 +68,6 @@ export function ClaimSection({
             showFormulas={showFormulas}
             reading={readings[claim.id]}
             duplicateWith={duplicateLabels(claim.id)}
-            wordingOptions={claim.sentence ? patterns.filter((pattern) => pattern.shape === claim.sentence?.shape) : []}
             vocabulary={vocabulary}
             canMoveUp={index > 0}
             canMoveDown={index < claims.length - 1}
@@ -80,7 +76,7 @@ export function ClaimSection({
             onUpdate={(patch) => onUpdate(claim.id, patch)}
             onRemove={() => onRemove(claim.id)}
             onMove={(direction) => onMove(claim.id, direction)}
-            onChangeWording={(pattern) => onChangeWording(claim.id, pattern)}
+            onEdit={onEdit ? () => onEdit(claim.id) : undefined}
             onTransfer={onTransfer ? () => onTransfer(claim.id) : undefined}
             onDetails={onDetails ? () => onDetails(claim.id) : undefined}
           />

@@ -46,12 +46,11 @@ describe('claims', () => {
   it('refuses to build a sentence before every blank is filled', () => {
     const result = materialize(
       {
-        shape: 'universal',
-        patternId: 'u.every',
-        template: 'Every {A.noun} {B.one}',
-        fills: {},
+        kind: 'predication',
+        subject: { kind: 'name', symbol: 'socrates' },
+        predicate: { kind: 'atom', pred: '', objects: [] },
       },
-      { words: {}, constants: {} },
+      { words: {}, constants: { socrates: { symbol: 'socrates', name: 'Socrates' } } },
     );
     expect('error' in result).toBe(true);
   });
@@ -131,12 +130,12 @@ describe('the workspace', () => {
       formula: formula('Mortal(socrates) ∧ Man(socrates)'),
       source: 'built',
       sentence: {
-        shape: 'predication',
-        patternId: 'p.one',
-        template: '{C.name} {A.one}',
-        fills: {
-          C: 'socrates',
-          A: { connective: 'and', clauses: [{ symbol: 'Mortal' }, { symbol: 'Man' }] },
+        kind: 'predication',
+        subject: { kind: 'name', symbol: 'socrates' },
+        predicate: {
+          kind: 'and',
+          left: { kind: 'atom', pred: 'Mortal', objects: [] },
+          right: { kind: 'atom', pred: 'Man', objects: [] },
         },
       },
     });
@@ -146,16 +145,15 @@ describe('the workspace', () => {
     saveState({
       doc,
       vocabulary: { words: {}, constants: {} },
-      customPatterns: [],
       showFormulas: true,
     });
     const loaded = loadState();
     expect(loaded?.doc.premises).toHaveLength(1);
     expect(loaded?.doc.conclusions).toHaveLength(1);
     expect(loaded?.doc.definitions).toHaveLength(1);
-    expect(loaded?.doc.premises[0].sentence?.fills.A).toEqual({
-      connective: 'and',
-      clauses: [{ symbol: 'Mortal' }, { symbol: 'Man' }],
+    expect(loaded?.doc.premises[0].sentence?.kind).toBe('predication');
+    expect(loaded?.doc.premises[0].sentence).toMatchObject({
+      predicate: { kind: 'and' },
     });
     expect(loaded?.doc.conclusions[0].text).toBe('c');
     expect(formulaKey(loaded!.doc.conclusions[0].formula!)).toBe(formulaKey(conclusion.formula!));
@@ -217,8 +215,55 @@ describe('the workspace', () => {
     const loaded = loadState();
     expect(loaded?.doc.definitions).toHaveLength(0);
     expect(loaded?.doc.premises).toHaveLength(0);
-    expect(loaded?.doc.conclusions[0].sentence?.shape).toBe('universal');
-    expect(loaded?.doc.conclusions[0].sentence?.fills).toEqual({ A: 'Man', B: 'Mortal' });
+    expect(loaded?.doc.conclusions[0].sentence).toMatchObject({
+      kind: 'predication',
+      subject: { kind: 'np', quantifier: 'every' },
+      predicate: { kind: 'atom', pred: 'Mortal' },
+    });
+  });
+
+  it('converts a version 5 sentence into the tree', () => {
+    localStorage.setItem(
+      'natural-proofs:v1',
+      JSON.stringify({
+        version: 5,
+        doc: {
+          title: 'old',
+          definitions: [],
+          premises: [],
+          conclusions: [
+            {
+              id: 'c1',
+              text: 'Every man is mortal.',
+              formula: formula('∀x(Man(x) → Mortal(x))'),
+              source: 'built',
+              sentence: {
+                shape: 'universal',
+                patternId: 'u.every',
+                template: 'Every {A.noun} {B.one}',
+                fills: { A: 'Man', B: 'Mortal' },
+              },
+            },
+          ],
+        },
+        vocabulary: {
+          words: {
+            Man: { symbol: 'Man', arity: 1, label: 'man', one: 'is a man', many: 'are men', noun: 'man', nouns: 'men' },
+            Mortal: { symbol: 'Mortal', arity: 1, label: 'mortal', one: 'is mortal', many: 'are mortal', noun: 'mortal', nouns: 'mortals' },
+          },
+          constants: {},
+        },
+        showFormulas: true,
+      }),
+    );
+    const loaded = loadState();
+    const sentence = loaded?.doc.conclusions[0].sentence;
+    expect(sentence?.kind).toBe('predication');
+    if (!sentence) throw new Error('missing sentence');
+    const built = materialize(sentence, loaded!.vocabulary);
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('∀x(Man(x) → Mortal(x))')));
+    expect(built.text).toBe('Every man is mortal.');
   });
 
   it('survives a corrupted saved document', () => {
