@@ -477,6 +477,15 @@ describe('phrase trees', () => {
     );
   });
 
+  it('builds a self-relation', () => {
+    const built = sentenceFormula(
+      about(np('no', 'x'), atom('Knows', [{ kind: 'var', name: 'x' }])),
+      withKnows(),
+    );
+    if ('error' in built) throw new Error(built.error);
+    expect(formulaKey(built.formula)).toBe(formulaKey(formula('∀x¬Knows(x, x)')));
+  });
+
   it('puts a passive subject last', () => {
     const built = sentenceFormula(
       about(name('plato'), { kind: 'atom', pred: 'Knows', objects: [name('socrates')], passive: true }),

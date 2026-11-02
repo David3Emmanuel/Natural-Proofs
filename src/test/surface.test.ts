@@ -24,6 +24,15 @@ function makeVocabulary(): Vocabulary {
     noun: 'nepo baby',
     nouns: 'nepo babies',
   });
+  words.PaysMoreTaxThan = {
+    symbol: 'PaysMoreTaxThan',
+    arity: 2,
+    label: 'pays more tax than',
+    one: 'pays more tax than',
+    many: 'pay more tax than',
+    noun: 'taxpayer',
+    nouns: 'taxpayers',
+  };
   words.Knows = {
     ...createWord('Knows', 'knows', 2),
     one: 'knows',
@@ -98,6 +107,23 @@ describe('sentences about one thing or a kind', () => {
     expect(say(about(np('some', 'x'), not(atom('Mortal'))))).toBe('Something is not mortal.');
     expect(say(about(np('no', 'x'), atom('Mortal')))).toBe('Nothing is mortal.');
     expect(say(about(np('every', 'x'), atom('Mortal')))).toBe('Everything is mortal.');
+  });
+
+  it('says a self-relation', () => {
+    expect(
+      say(about(np('no', 'x'), atom('PaysMoreTaxThan', [{ kind: 'var', name: 'x' }]))),
+    ).toBe('Nothing pays more tax than itself.');
+  });
+
+  it('says a plural self-relation', () => {
+    expect(
+      say(
+        about(
+          np('every', 'x', atom('Man'), 'all-nouns'),
+          atom('PaysMoreTaxThan', [{ kind: 'var', name: 'x' }]),
+        ),
+      ),
+    ).toBe('All men pay more tax than themselves.');
   });
 
   it('says a relation, active and passive', () => {

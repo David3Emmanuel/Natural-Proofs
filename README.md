@@ -71,6 +71,16 @@ existentials — *some man is both* is not the same as two separate *some man is
 Bare quantifiers need no kind: *everything*, *something*, *nothing* — `Everything is mortal`,
 `Nothing is depressed`, `Something is not mortal`.
 
+## Relations
+
+A two-place word — *knows*, *loves*, *pays more tax than* — takes another thing in its object
+slot. That thing can be a name (*Socrates knows Plato*), a noun phrase (*David knows a rich
+person*, *every republic knows a monarchy*), or **itself**, which points back at the subject:
+*nothing pays more tax than itself*, *all men pay more tax than themselves*. A restriction can use
+it too — *everyone who pays more tax than themselves is unhappy* — because the restriction's
+subject is a bound thing as well. The formula says what it looks like: `∀x.¬pays-more-tax-than(x,
+x)`, and the checker reasons with it like any other relation.
+
 ## Wording
 
 A word carries the way it reads. Open **Words** to change it:

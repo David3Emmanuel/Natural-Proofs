@@ -36,17 +36,18 @@ export function predicatePhrase(
   predicate: Predicate,
   vocabulary: Vocabulary,
   number: 'one' | 'many',
+  subjectVar?: string,
 ): string {
   if (predicate.kind === 'not') {
     if (predicate.inner.kind !== 'atom') {
       throw new RealizeError('A compound cannot be denied inside a predicate; deny the whole sentence.');
     }
-    return negatePhrase(predicatePhrase(predicate.inner, vocabulary, number), number === 'many');
+    return negatePhrase(predicatePhrase(predicate.inner, vocabulary, number, subjectVar), number === 'many');
   }
 
   if (predicate.kind === 'and' || predicate.kind === 'or') {
     const parts = [predicate.left, predicate.right].map((child) => ({
-      phrase: predicatePhrase(child, vocabulary, number),
+      phrase: predicatePhrase(child, vocabulary, number, subjectVar),
       simple: child.kind === 'atom',
     }));
     if (parts.every((part) => part.simple)) {
@@ -77,7 +78,7 @@ export function predicatePhrase(
     throw new RealizeError(`“${word.label}” doesn't take that many things.`);
   }
 
-  const objectTexts = atom.objects.map((object) => objectPhrase(object, vocabulary));
+  const objectTexts = atom.objects.map((object) => objectPhrase(object, vocabulary, subjectVar, number));
   if (atom.passive) {
     if (!word.passive) throw new RealizeError(`“${word.label}” has no passive form yet.`);
     if (objectTexts.length !== 1) throw new RealizeError('Only a two-place word can be passive.');
@@ -88,17 +89,27 @@ export function predicatePhrase(
   return objectTexts.length === 0 ? phrase : `${phrase} ${objectTexts.join(', ')}`;
 }
 
-export function objectPhrase(term: Term, vocabulary: Vocabulary): string {
+export function objectPhrase(
+  term: Term,
+  vocabulary: Vocabulary,
+  subjectVar?: string,
+  number: 'one' | 'many' = 'one',
+): string {
   if (term.kind === 'name') return nameOf(term.symbol, vocabulary);
-  if (term.kind === 'var') return 'them';
+  if (term.kind === 'var') {
+    if (subjectVar && term.name === subjectVar) return number === 'many' ? 'themselves' : 'itself';
+    return 'them';
+  }
   const { quantifier, where } = term;
   if (!where) {
     return quantifier === 'every' ? 'everyone' : quantifier === 'some' ? 'someone' : 'no one';
   }
   const id = term.wording ?? defaultObjectWording(term);
-  if (id === 'everyone-who') return `everyone who ${predicatePhrase(where, vocabulary, 'one')}`;
-  if (id === 'someone-who') return `someone who ${predicatePhrase(where, vocabulary, 'one')}`;
-  if (id === 'no-one-who') return `no one who ${predicatePhrase(where, vocabulary, 'one')}`;
+  const phrase = (restriction: Predicate): string =>
+    predicatePhrase(restriction, vocabulary, 'one', term.variable);
+  if (id === 'everyone-who') return `everyone who ${phrase(where)}`;
+  if (id === 'someone-who') return `someone who ${phrase(where)}`;
+  if (id === 'no-one-who') return `no one who ${phrase(where)}`;
   if (!singleAtom(where)) throw new RealizeError('That restriction has no noun form.');
   const word = wordOf(where.pred, vocabulary);
   if (id === 'a-noun' || (id === 'some-noun' && quantifier === 'some')) {
@@ -125,9 +136,11 @@ export function subjectPhrase(term: Term, vocabulary: Vocabulary): SubjectPhrase
   }
 
   const id = term.wording ?? defaultSubjectWording(term);
-  if (id === 'everyone-who') return { text: `Everyone who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
-  if (id === 'someone-who') return { text: `Someone who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
-  if (id === 'no-one-who') return { text: `No one who ${predicatePhrase(where, vocabulary, 'one')}`, number: 'one' };
+  const phrase = (restriction: Predicate): string =>
+    predicatePhrase(restriction, vocabulary, 'one', term.variable);
+  if (id === 'everyone-who') return { text: `Everyone who ${phrase(where)}`, number: 'one' };
+  if (id === 'someone-who') return { text: `Someone who ${phrase(where)}`, number: 'one' };
+  if (id === 'no-one-who') return { text: `No one who ${phrase(where)}`, number: 'one' };
   if (!singleAtom(where)) throw new RealizeError('That restriction has no noun form.');
   const word = wordOf(where.pred, vocabulary);
   if (id === 'every-noun') return { text: `Every ${word.noun}`, number: 'one' };
@@ -180,13 +193,23 @@ function renderSentence(sentence: Sentence, vocabulary: Vocabulary): string {
         return `Only ${predicateWord.nouns} ${subjectWord.many}`;
       }
       const subject = subjectPhrase(sentence.subject, vocabulary);
-      return `${subject.text} ${predicatePhrase(sentence.predicate, vocabulary, subject.number)}`;
+      return `${subject.text} ${predicatePhrase(
+        sentence.predicate,
+        vocabulary,
+        subject.number,
+        sentence.subject.kind === 'np' ? sentence.subject.variable : undefined,
+      )}`;
     }
     case 'definition': {
       const word = wordOf(sentence.defined, vocabulary);
       if (word.arity !== 1) throw new RealizeError('A definition needs a one-place word.');
       const connector = sentence.wording === 'thing-iff' ? 'if and only if' : 'exactly when';
-      return `A thing ${word.one} ${connector} it ${predicatePhrase(sentence.body, vocabulary, 'one')}`;
+      return `A thing ${word.one} ${connector} it ${predicatePhrase(
+        sentence.body,
+        vocabulary,
+        'one',
+        sentence.variable,
+      )}`;
     }
     case 'not':
       return `It is not the case that ${stripFinalPeriod(renderSentence(sentence.inner, vocabulary))}`;

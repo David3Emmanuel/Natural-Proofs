@@ -268,6 +268,35 @@ describe('the argument editor', () => {
     expect(screen.getByText('∀x.(backstage pass holder(x) → mortal(x))')).toBeTruthy();
   });
 
+  it('builds a self-relation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Words' }));
+    const panel = await screen.findByRole('dialog', { name: 'Words in this argument' });
+    await user.type(within(panel).getByLabelText('New word'), 'pays more tax than');
+    await user.selectOptions(within(panel).getByLabelText('About'), '2');
+    await user.type(
+      within(panel).getByLabelText("How you'd say it (optional)"),
+      'pays more tax than',
+    );
+    await user.click(within(panel).getAllByRole('button', { name: 'Add' })[0]);
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+
+    const dialog = await openComposer(user, 'premise');
+    await user.click(within(dialog).getByRole('button', { name: /^A sentence/ }));
+    await user.selectOptions(within(dialog).getByLabelText('Who or what?'), 'no');
+    await user.selectOptions(within(dialog).getByLabelText('Choose a word'), 'paysMoreTaxThan');
+    await user.selectOptions(within(dialog).getByLabelText('Which thing'), 'self');
+
+    expect((within(dialog).getByLabelText('The sentence') as HTMLInputElement).value).toBe(
+      'Nothing pays more tax than itself.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add the sentence' }));
+
+    expect(claimTexts()).toContain('Nothing pays more tax than itself.');
+  });
+
   it('reopens a sentence and updates it in place', async () => {
     const user = userEvent.setup();
     render(<App />);

@@ -151,6 +151,7 @@ function AtomFields({
   onChange,
   vocabulary,
   allowRelations,
+  self,
   onNewWord,
   onNewThing,
   freshVar,
@@ -158,6 +159,7 @@ function AtomFields({
   value: Extract<Predicate, { kind: 'atom' }>;
   onChange(value: Predicate): void;
   allowRelations: boolean;
+  self?: string;
 }) {
   const word = value.pred === '=' ? undefined : vocabulary.words[value.pred];
   const isBinary = value.pred === '=' || word?.arity === 2;
@@ -200,6 +202,7 @@ function AtomFields({
             vocabulary={vocabulary}
             allowRelations={false}
             namesOnly={value.pred === '='}
+            self={self}
             onNewWord={onNewWord}
             onNewThing={onNewThing}
             freshVar={freshVar}
@@ -218,6 +221,7 @@ function PredicateEditor({
   value: Predicate;
   onChange(value: Predicate): void;
   allowRelations?: boolean;
+  self?: string;
 }) {
   const { vocabulary } = props;
   if (value.kind === 'not') {
@@ -254,8 +258,7 @@ function PredicateEditor({
   const atom = value as Extract<Predicate, { kind: 'atom' }>;
   return (
     <div className="predicate-block">
-      <AtomFields {...props} value={atom} onChange={onChange} allowRelations={props.allowRelations ?? true} />
-      <div className="row wrap">
+      <AtomFields {...props} value={atom} onChange={onChange} allowRelations={props.allowRelations ?? true} />      <div className="row wrap">
         <button
           type="button"
           className="pill"
@@ -294,33 +297,48 @@ function TermEditor({
   value,
   onChange,
   namesOnly = false,
+  self,
   ...props
 }: EditorProps & {
   value: Term;
   onChange(value: Term): void;
   namesOnly?: boolean;
   allowRelations?: boolean;
+  /** The subject's variable, when the subject is a bound thing ("itself"). */
+  self?: string;
 }) {
   const { vocabulary, freshVar } = props;
-  const kind = value.kind === 'name' ? 'name' : value.kind === 'np' ? value.quantifier : 'name';
+  const isSelf = value.kind === 'var' && self !== undefined && value.name === self;
+  const kind = value.kind === 'name' ? 'name' : value.kind === 'np' ? value.quantifier : isSelf ? 'self' : 'name';
   const choose = (next: string): void => {
+    if (next === 'self' && self) {
+      onChange({ kind: 'var', name: self });
+      return;
+    }
     if (next === 'name') {
       onChange({ kind: 'name', symbol: things(vocabulary)[0]?.symbol ?? '' });
       return;
     }
     onChange({ kind: 'np', quantifier: next as 'every' | 'some' | 'no', variable: freshVar(), where: undefined });
   };
+  const chooser = namesOnly ? null : (
+    <select aria-label="Which thing" value={kind} onChange={(event) => choose(event.target.value)}>
+      <option value="name">a name</option>
+      {self && <option value="self">itself</option>}
+      <option value="some">some</option>
+      <option value="every">every</option>
+      <option value="no">no</option>
+    </select>
+  );
+
+  if (isSelf) {
+    return <div className="term-editor">{chooser}</div>;
+  }
+
   if (value.kind === 'name' || value.kind === 'var') {
     return (
       <div className="term-editor">
-        {!namesOnly && (
-          <select aria-label="Which thing" value="name" onChange={(event) => choose(event.target.value)}>
-            <option value="name">a name</option>
-            <option value="some">some</option>
-            <option value="every">every</option>
-            <option value="no">no</option>
-          </select>
-        )}
+        {chooser}
         <ThingPicker
           value={value.kind === 'name' ? value.symbol : ''}
           onChange={(symbol) => onChange({ kind: 'name', symbol })}
@@ -332,14 +350,7 @@ function TermEditor({
   }
   return (
     <div className="term-editor">
-      {!namesOnly && (
-        <select aria-label="Which thing" value={kind} onChange={(event) => choose(event.target.value)}>
-          <option value="name">a name</option>
-          <option value="some">some</option>
-          <option value="every">every</option>
-          <option value="no">no</option>
-        </select>
-      )}
+      {chooser}
       <select
         aria-label="The kind"
         value={value.where && value.where.kind === 'atom' ? value.where.pred : ''}
@@ -364,6 +375,7 @@ function TermEditor({
           value={value.where}
           onChange={(where) => onChange({ ...value, where })}
           allowRelations={false}
+          self={value.variable}
         />
       )}
       {value.where && value.where.kind === 'atom' && value.where.pred && (
@@ -465,6 +477,7 @@ function SubjectEditor({
             {...props}
             value={value.where}
             onChange={(where) => onChange({ ...value, where })}
+            self={value.variable}
           />
         )}
         {value.kind === 'np' && value.where && value.where.kind === 'atom' && value.where.pred && (
@@ -529,7 +542,12 @@ function SentenceFields({
           </select>
         </label>
         <p className="hint">A thing is that word exactly when it …</p>
-        <PredicateEditor {...props} value={value.body} onChange={(body) => onChange({ ...value, body })} />
+        <PredicateEditor
+          {...props}
+          value={value.body}
+          onChange={(body) => onChange({ ...value, body })}
+          self={value.variable}
+        />
       </div>
     );
   }
@@ -538,7 +556,12 @@ function SentenceFields({
       <div className="sentence-fields">
         <SubjectEditor {...props} value={value.subject} onChange={(subject) => onChange({ ...value, subject })} />
         <p className="hint">What do you say about it?</p>
-        <PredicateEditor {...props} value={value.predicate} onChange={(predicate) => onChange({ ...value, predicate })} />
+        <PredicateEditor
+          {...props}
+          value={value.predicate}
+          onChange={(predicate) => onChange({ ...value, predicate })}
+          self={value.subject.kind === 'np' ? value.subject.variable : undefined}
+        />
       </div>
     );
   }
