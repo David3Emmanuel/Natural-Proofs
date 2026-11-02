@@ -25,10 +25,16 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
         <div className="sheet__body prose">
           <h3>The idea</h3>
           <p>
-            You write a sentence the way you would say it, then choose a shape to show what it means.
-            The shapes are the ones logic has: something has a property, every one of a kind is
-            another way, some are, none are, and the connectives <em>not</em>, <em>and</em>,{' '}
-            <em>or</em>, <em>if…then</em>.
+            You build the sentence the way you would say it: who or what it is about, what you say
+            about it, and any other thing it involves. The parts are the ones logic has — a thing has
+            a property, every one of a kind is another way, some are, none are, a relation between two
+            things, and the connectives <em>not</em>, <em>and</em>, <em>or</em>, <em>if…then</em>.
+          </p>
+          <p>
+            <strong>Everything</strong> means every thing in the situation. There is no separate
+            universe of discourse to set: to talk only about people, say <em>every person</em> or{' '}
+            <em>everyone who…</em>, so the restriction is part of the sentence and the checker can
+            see it. A setting would be an assumption the sentences do not show.
           </p>
           <p>
             Each sentence ends up with a formula. The formula is what the checker uses, and it is
@@ -38,9 +44,16 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
           <h3>What the words mean</h3>
           <dl className="glossary">
             <dt>Premise</dt>
-            <dd>A sentence you are assuming. Anything not marked ⊢ is a premise.</dd>
+            <dd>A sentence you are assuming; it sits under Premises and the checker uses it.</dd>
             <dt>Conclusion</dt>
-            <dd>The sentence marked ⊢ that is supposed to follow from the premises.</dd>
+            <dd>
+              A sentence under Conclusions, checked against every definition and premise.
+            </dd>
+            <dt>Definition</dt>
+            <dd>
+              A sentence that fixes what a word means. The checker uses it, but it does not assert
+              anything about the world.
+            </dd>
             <dt>Follows</dt>
             <dd>There is no situation in which every premise is true and the conclusion false.</dd>
             <dt>Counterexample</dt>
@@ -84,8 +97,8 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
               The English sentence and the formula are paired by you. Nothing here reads English.
             </li>
             <li>
-              Wording is yours. When a wording can be read two ways, the app asks; when you write
-              your own wording, checking it is up to you.
+              Wording is yours. The list offers the forms the builder can say; a sentence you retype
+              on a claim is yours to check.
             </li>
             <li>
               The same English can be formalised at different depths — “has a beard” as one property,
